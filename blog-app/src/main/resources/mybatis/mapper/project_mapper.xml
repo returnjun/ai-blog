@@ -1,0 +1,131 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="daoha.top.infrastructure.dao.IProjectDao">
+
+    <resultMap id="ProjectMap" type="daoha.top.infrastructure.dao.po.ProjectPO">
+        <id column="id" property="id"/>
+        <result column="owner_id" property="ownerId"/>
+        <result column="name" property="name"/>
+        <result column="slug" property="slug"/>
+        <result column="summary" property="summary"/>
+        <result column="body_markdown" property="bodyMarkdown"/>
+        <result column="cover_media_id" property="coverMediaId"/>
+        <result column="tech_stack" property="techStack"/>
+        <result column="repository_url" property="repositoryUrl"/>
+        <result column="demo_url" property="demoUrl"/>
+        <result column="development_stage" property="developmentStage"/>
+        <result column="status" property="status"/>
+        <result column="featured_rank" property="featuredRank"/>
+        <result column="sort_order" property="sortOrder"/>
+        <result column="version" property="version"/>
+        <result column="deleted_at" property="deletedAt"/>
+        <result column="created_at" property="createdAt"/>
+        <result column="updated_at" property="updatedAt"/>
+    </resultMap>
+
+    <sql id="columns">
+        id, owner_id, name, slug, summary, body_markdown, cover_media_id, tech_stack,
+        repository_url, demo_url, development_stage, status, featured_rank, sort_order, version,
+        deleted_at, created_at, updated_at
+    </sql>
+
+    <!-- 后台列表和总数共用完整条件，关键字按字面值匹配。 -->
+    <sql id="ownerFilters">
+        owner_id = #{ownerId}
+        <choose>
+            <when test="inTrash">AND deleted_at IS NOT NULL</when>
+            <otherwise>AND deleted_at IS NULL</otherwise>
+        </choose>
+        <if test="status != null">AND status = #{status}</if>
+        <if test="developmentStage != null">AND development_stage = #{developmentStage}</if>
+        <if test="keyword != null and keyword != ''">AND LOCATE(#{keyword}, name) &gt; 0</if>
+    </sql>
+
+    <sql id="ownedVersion">owner_id = #{ownerId} AND id = #{id} AND version = #{version}</sql>
+    <sql id="publicCondition">status = 'PUBLISHED' AND deleted_at IS NULL</sql>
+
+    <!-- 列表和总数使用同一组过滤条件，JSON_QUOTE 将技术名作为完整字符串匹配。 -->
+    <sql id="publicFilters">
+        <include refid="publicCondition"/>
+        <if test="developmentStage != null">AND development_stage = #{developmentStage}</if>
+        <if test="tech != null">AND JSON_CONTAINS(tech_stack, JSON_QUOTE(#{tech}))</if>
+    </sql>
+
+    <!-- 新作品按草稿创建，状态、版本和时间使用表默认值。 -->
+    <insert id="insertDraft" parameterType="daoha.top.infrastructure.dao.po.ProjectPO" useGeneratedKeys="true" keyProperty="id">
+        INSERT INTO project (
+            owner_id, name, slug, summary, body_markdown, cover_media_id, tech_stack,
+            repository_url, demo_url, development_stage, featured_rank, sort_order
+        ) VALUES (
+            #{ownerId}, COALESCE(#{name}, ''), #{slug}, #{summary},
+            COALESCE(#{bodyMarkdown}, ''), #{coverMediaId}, COALESCE(#{techStack}, '[]'),
+            #{repositoryUrl}, #{demoUrl}, COALESCE(#{developmentStage}, 'DEVELOPING'),
+            #{featuredRank}, COALESCE(#{sortOrder}, 0)
+        )
+    </insert>
+
+    <select id="findByIdForOwner" resultMap="ProjectMap">
+        SELECT <include refid="columns"/> FROM project WHERE owner_id = #{ownerId} AND id = #{id}
+    </select>
+
+    <select id="listByOwner" resultMap="ProjectMap">
+        SELECT <include refid="columns"/> FROM project WHERE <include refid="ownerFilters"/>
+        ORDER BY updated_at DESC, id DESC LIMIT #{limit} OFFSET #{offset}
+    </select>
+
+    <select id="countByOwner" resultType="long">
+        SELECT COUNT(*) FROM project WHERE <include refid="ownerFilters"/>
+    </select>
+
+    <!-- 显式编辑不改变归属、上下线状态或回收站标记。校验版本与写入是同一条 SQL。 -->
+    <update id="updateContent" parameterType="daoha.top.infrastructure.dao.po.ProjectPO">
+        UPDATE project SET
+            name = #{name}, slug = #{slug}, summary = #{summary},
+            body_markdown = #{bodyMarkdown}, cover_media_id = #{coverMediaId},
+            tech_stack = #{techStack}, repository_url = #{repositoryUrl}, demo_url = #{demoUrl},
+            development_stage = #{developmentStage}, featured_rank = #{featuredRank},
+            sort_order = #{sortOrder}, version = version + 1
+        WHERE <include refid="ownedVersion"/> AND deleted_at IS NULL
+    </update>
+
+    <update id="publish">
+        UPDATE project SET status = 'PUBLISHED', version = version + 1
+        WHERE <include refid="ownedVersion"/> AND deleted_at IS NULL AND status IN ('DRAFT', 'OFFLINE')
+    </update>
+
+    <update id="takeOffline">
+        UPDATE project SET status = 'OFFLINE', version = version + 1
+        WHERE <include refid="ownedVersion"/> AND deleted_at IS NULL AND status = 'PUBLISHED'
+    </update>
+
+    <!-- 回收站保留原状态，恢复操作只清除删除时间。 -->
+    <update id="moveToTrash">
+        UPDATE project SET deleted_at = UTC_TIMESTAMP(6), version = version + 1
+        WHERE <include refid="ownedVersion"/> AND deleted_at IS NULL
+    </update>
+
+    <update id="restore">
+        UPDATE project SET deleted_at = NULL, version = version + 1
+        WHERE <include refid="ownedVersion"/> AND deleted_at IS NOT NULL
+    </update>
+
+    <select id="findPublicBySlug" resultMap="ProjectMap">
+        SELECT <include refid="columns"/> FROM project WHERE <include refid="publicCondition"/> AND slug = #{slug}
+    </select>
+
+    <select id="listPublic" resultMap="ProjectMap">
+        SELECT <include refid="columns"/> FROM project WHERE <include refid="publicFilters"/>
+        ORDER BY sort_order ASC, id DESC LIMIT #{limit} OFFSET #{offset}
+    </select>
+
+    <select id="countPublic" resultType="long">
+        SELECT COUNT(*) FROM project WHERE <include refid="publicFilters"/>
+    </select>
+
+    <!-- 精选只展示有排名的公开作品，同一排名按主键倒序。 -->
+    <select id="listFeatured" resultMap="ProjectMap">
+        SELECT <include refid="columns"/> FROM project
+        WHERE <include refid="publicCondition"/> AND featured_rank IS NOT NULL
+        ORDER BY featured_rank ASC, id DESC LIMIT #{limit}
+    </select>
+</mapper>

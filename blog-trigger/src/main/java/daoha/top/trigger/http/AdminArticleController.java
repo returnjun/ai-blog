@@ -1,0 +1,78 @@
+package daoha.top.trigger.http;
+
+import daoha.top.api.IAdminArticleService;
+import daoha.top.api.dto.*;
+import daoha.top.api.response.Response;
+import daoha.top.domain.content.model.entity.ManagedArticle;
+import daoha.top.domain.content.model.valobj.ArticleAction;
+import daoha.top.domain.content.model.valobj.ArticleContent;
+import daoha.top.domain.content.service.ArticleManagementService;
+import daoha.top.types.enums.ResponseCode;
+import org.springframework.web.bind.annotation.*;
+
+import java.util.Locale;
+
+/** 写作后台，所有查询和写入均使用已认证账号的身份。 */
+@RestController
+@RequestMapping("/api/v1/admin/articles")
+public class AdminArticleController implements IAdminArticleService {
+    private final ArticleManagementService articles;
+    private final AdminSession session;
+
+    public AdminArticleController(ArticleManagementService articles, AdminSession session) {
+        this.articles = articles;
+        this.session = session;
+    }
+
+    @Override @GetMapping
+    public Response<PageDTO<ManagedArticleDTO>> list(@RequestParam(name = "inTrash", defaultValue = "false") boolean inTrash,
+            @RequestParam(name = "page", defaultValue = "1") int page, @RequestParam(name = "size", defaultValue = "20") int size) {
+        var result = articles.list(session.currentId(), inTrash, page, size);
+        return success(new PageDTO<>(result.items().stream().map(this::dto).toList(), result.total()));
+    }
+
+    @Override @GetMapping("/{id}")
+    public Response<ManagedArticleDTO> detail(@PathVariable("id") long id) {
+        return success(dto(articles.detail(session.currentId(), id)));
+    }
+
+    @Override @PostMapping
+    public Response<ManagedArticleDTO> create(@RequestBody ArticleWriteDTO input) {
+        return success(dto(articles.create(session.currentId(), content(input))));
+    }
+
+    @Override @PutMapping("/{id}")
+    public Response<ManagedArticleDTO> save(@PathVariable("id") long id, @RequestBody ArticleWriteDTO input) {
+        return success(dto(articles.save(session.currentId(), id, input.version(), content(input), false)));
+    }
+
+    @Override @PutMapping("/{id}/autosave")
+    public Response<ManagedArticleDTO> autosave(@PathVariable("id") long id, @RequestBody ArticleWriteDTO input) {
+        return success(dto(articles.save(session.currentId(), id, input.version(), content(input), true)));
+    }
+
+    @Override @PostMapping("/{id}/{action:publish|offline|trash|restore}")
+    public Response<ManagedArticleDTO> transition(@PathVariable("id") long id, @PathVariable("action") String action,
+                                                  @RequestBody ArticleVersionDTO input) {
+        return success(dto(articles.transition(session.currentId(), id, input.version(),
+                ArticleAction.valueOf(action.toUpperCase(Locale.ROOT)))));
+    }
+
+    private ArticleContent content(ArticleWriteDTO request) {
+        return new ArticleContent(request.slug(), request.articleType(), request.title(), request.summary(),
+                request.bodyMarkdown(), request.categoryId(), request.coverMediaId(), request.tags(),
+                request.visibility(), request.contentDate(), request.featuredRank());
+    }
+
+    private ManagedArticleDTO dto(ManagedArticle article) {
+        var content = article.content();
+        return new ManagedArticleDTO(article.id(), content.slug(), content.articleType(), content.title(), content.summary(),
+                content.bodyMarkdown(), content.categoryId(), content.coverMediaId(), content.tags(), content.visibility(),
+                content.contentDate(), content.featuredRank(), article.status(), article.version(), article.createdAt(),
+                article.updatedAt(), article.publishedAt(), article.deletedAt());
+    }
+
+    private <T> Response<T> success(T body) {
+        return new Response<>(ResponseCode.SUCCESS.getCode(), ResponseCode.SUCCESS.getInfo(), body);
+    }
+}

@@ -1,0 +1,141 @@
+package daoha.top.test.http;
+
+import com.fasterxml.jackson.databind.JsonNode;
+import daoha.top.infrastructure.dao.IAdminUserDao;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.boot.test.web.client.TestRestTemplate;
+import org.springframework.http.HttpEntity;
+import org.springframework.http.HttpMethod;
+import org.springframework.http.HttpStatus;
+import org.springframework.jdbc.core.JdbcTemplate;
+
+import java.util.List;
+import java.util.Map;
+import java.util.UUID;
+
+import static org.junit.jupiter.api.Assertions.*;
+
+/** 真实管理员会话与访客分别通过 HTTP 读写作品、工具和站点设置，并核对数据库。 */
+@SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
+class ShowcaseSettingsHttpIT {
+    @Autowired private TestRestTemplate http;
+    @Autowired private JdbcTemplate jdbc;
+    @Autowired private IAdminUserDao admins;
+
+    private JsonNode call(AdminHttpFixture admin, HttpMethod method, String path, Object body, HttpStatus expected) {
+        var headers = admin == null ? AdminHttpFixture.writeHeaders() : admin.headers();
+        var response = http.exchange("/api/v1" + path, method, new HttpEntity<>(body, headers), JsonNode.class);
+        assertEquals(expected, response.getStatusCode(), () -> String.valueOf(response.getBody()));
+        assertNotNull(response.getBody());
+        if (expected.is2xxSuccessful()) assertEquals("0000", response.getBody().path("code").asText());
+        return response.getBody().path("data");
+    }
+
+    private JsonNode change(AdminHttpFixture admin, String path, String action, int version, HttpStatus expected) {
+        return call(admin, HttpMethod.POST, path + "/" + action, Map.of("version", version), expected);
+    }
+
+    @Test
+    void projectDraftVersionPublicationAndRecoveryAreVisibleOverHttp() {
+        String slug = "project-" + UUID.randomUUID();
+        try (AdminHttpFixture admin = AdminHttpFixture.create(admins, http);
+             AdminHttpFixture other = AdminHttpFixture.create(admins, http)) {
+            try {
+                JsonNode draft = call(admin, HttpMethod.POST, "/admin/projects", Map.of("slug", slug), HttpStatus.OK);
+                long id = draft.path("id").asLong();
+                assertTrue(id > 0);
+                String path = "/admin/projects/" + id;
+                assertEquals("DRAFT", draft.path("status").asText());
+                call(other, HttpMethod.GET, path, null, HttpStatus.NOT_FOUND);
+                call(null, HttpMethod.GET, "/projects/" + slug, null, HttpStatus.NOT_FOUND);
+                change(admin, path, "publish", 0, HttpStatus.BAD_REQUEST);
+                var edit = Map.of("name", "学习作品", "slug", slug, "version", 0, "bodyMarkdown", "技术说明",
+                        "techStack", List.of(" Java ", "", "Java", slug), "developmentStage", "DEVELOPING");
+                JsonNode edited = call(admin, HttpMethod.PUT, path, edit, HttpStatus.OK);
+                assertEquals(2, edited.path("techStack").size());
+                assertEquals("Java", edited.path("techStack").get(0).asText());
+                call(admin, HttpMethod.PUT, path, edit, HttpStatus.CONFLICT);
+                assertEquals(2, change(admin, path, "publish", 1, HttpStatus.OK).path("version").asInt());
+                JsonNode visible = call(null, HttpMethod.GET, "/projects/" + slug, null, HttpStatus.OK);
+                assertEquals("学习作品", visible.path("name").asText());
+                assertFalse(visible.has("version"));
+                assertFalse(visible.has("ownerId"));
+                JsonNode rows = call(null, HttpMethod.GET, "/projects?tech=" + slug + "&developmentStage=DEVELOPING", null, HttpStatus.OK);
+                assertEquals(1, rows.path("total").asInt());
+                assertEquals(id, rows.path("items").get(0).path("id").asLong());
+                change(admin, path, "trash", 2, HttpStatus.OK);
+                call(null, HttpMethod.GET, "/projects/" + slug, null, HttpStatus.NOT_FOUND);
+                assertEquals(1, call(admin, HttpMethod.GET, "/admin/projects?inTrash=true", null, HttpStatus.OK).path("total").asInt());
+                change(admin, path, "restore", 3, HttpStatus.OK);
+                call(null, HttpMethod.GET, "/projects/" + slug, null, HttpStatus.OK);
+                change(admin, path, "offline", 4, HttpStatus.OK);
+                assertEquals("OFFLINE", jdbc.queryForObject("SELECT status FROM project WHERE id = ? AND owner_id = ?", String.class, id, admin.id()));
+            } finally {
+                jdbc.update("DELETE FROM project WHERE owner_id = ?", admin.id());
+            }
+        }
+    }
+
+    @Test
+    void toolRequiresAnEntryAndExplicitPublicMediaBeforeExposure() {
+        String slug = "tool-" + UUID.randomUUID();
+        try (AdminHttpFixture admin = AdminHttpFixture.create(admins, http)) {
+            try {
+                jdbc.update("INSERT INTO media_asset (owner_id, object_key, original_name, mime_type, status) "
+                        + "VALUES (?, ?, '图标', 'image/png', 'READY')", admin.id(), slug);
+                long icon = jdbc.queryForObject("SELECT id FROM media_asset WHERE owner_id = ? AND object_key = ?",
+                        Long.class, admin.id(), slug);
+                JsonNode draft = call(admin, HttpMethod.POST, "/admin/tools",
+                        Map.of("slug", slug, "name", "工具", "iconMediaId", icon), HttpStatus.OK);
+                String path = "/admin/tools/" + draft.path("id").asLong();
+                change(admin, path, "publish", 0, HttpStatus.BAD_REQUEST);
+                call(admin, HttpMethod.PUT, path, Map.of("slug", slug, "name", "工具", "iconMediaId", icon,
+                        "entryUrl", "/tools/formatter", "version", 0), HttpStatus.OK);
+                change(admin, path, "publish", 1, HttpStatus.OK);
+                call(null, HttpMethod.GET, "/tools/" + slug, null, HttpStatus.NOT_FOUND);
+                var show = Map.of("slug", slug, "name", "工具", "iconMediaId", icon, "entryUrl", "/tools/formatter",
+                        "visibility", "PUBLIC", "version", 2);
+                call(admin, HttpMethod.PUT, path, show, HttpStatus.BAD_REQUEST);
+                assertEquals(2, call(admin, HttpMethod.GET, path, null, HttpStatus.OK).path("version").asInt());
+                jdbc.update("UPDATE media_asset SET visibility = 'PUBLIC' WHERE id = ? AND owner_id = ?", icon, admin.id());
+                call(admin, HttpMethod.PUT, path, show, HttpStatus.OK);
+                assertEquals("/tools/formatter", call(null, HttpMethod.GET, "/tools/" + slug, null, HttpStatus.OK).path("entryUrl").asText());
+                change(admin, path, "trash", 3, HttpStatus.OK);
+                jdbc.update("UPDATE media_asset SET visibility = 'PRIVATE' WHERE id = ? AND owner_id = ?", icon, admin.id());
+                change(admin, path, "restore", 4, HttpStatus.BAD_REQUEST);
+                call(null, HttpMethod.GET, "/tools/" + slug, null, HttpStatus.NOT_FOUND);
+            } finally {
+                jdbc.update("DELETE FROM tool_catalog WHERE owner_id = ?", admin.id());
+                jdbc.update("DELETE FROM media_asset WHERE owner_id = ?", admin.id());
+            }
+        }
+    }
+
+    @Test
+    void settingsPreserveTypesAndExposeOnlyDisplayKeys() {
+        call(null, HttpMethod.GET, "/admin/settings", null, HttpStatus.UNAUTHORIZED);
+        try (AdminHttpFixture admin = AdminHttpFixture.create(admins, http)) {
+            JsonNode original = call(admin, HttpMethod.GET, "/admin/settings", null, HttpStatus.OK);
+            assertTrue(original.has("media_default_storage"));
+            int before = original.path("page_size").intValue();
+            int next = before == 17 ? 18 : 17;
+            try {
+                JsonNode updated = call(admin, HttpMethod.PUT, "/admin/settings/page_size", Map.of("value", next), HttpStatus.OK);
+                assertEquals(next, updated.path("page_size").intValue());
+                assertEquals("INTEGER", jdbc.queryForObject("SELECT JSON_TYPE(setting_value) FROM site_setting WHERE setting_key='page_size'", String.class));
+                JsonNode display = call(null, HttpMethod.GET, "/settings", null, HttpStatus.OK);
+                assertEquals(next, display.path("page_size").intValue());
+                assertFalse(display.has("media_default_storage"));
+                call(admin, HttpMethod.PUT, "/admin/settings/page_size", Map.of("value", "17"), HttpStatus.BAD_REQUEST);
+                call(admin, HttpMethod.PUT, "/admin/settings/site_timezone", Map.of("value", "Unknown/Zone"), HttpStatus.BAD_REQUEST);
+                call(admin, HttpMethod.PUT, "/admin/settings/media_default_storage", Map.of("value", "COS"), HttpStatus.BAD_REQUEST);
+                call(admin, HttpMethod.PUT, "/admin/settings/unknown", Map.of("value", 1), HttpStatus.BAD_REQUEST);
+            } finally {
+                // 将本站在测试开始时的分页值原样恢复。
+                jdbc.update("UPDATE site_setting SET setting_value = CAST(? AS JSON) WHERE setting_key = 'page_size'", Integer.toString(before));
+            }
+        }
+    }
+}

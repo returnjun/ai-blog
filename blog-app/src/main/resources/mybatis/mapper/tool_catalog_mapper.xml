@@ -1,0 +1,108 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="daoha.top.infrastructure.dao.IToolCatalogDao">
+
+    <resultMap id="ToolCatalogMap" type="daoha.top.infrastructure.dao.po.ToolCatalogPO">
+        <id column="id" property="id"/>
+        <result column="owner_id" property="ownerId"/>
+        <result column="name" property="name"/>
+        <result column="slug" property="slug"/>
+        <result column="description" property="description"/>
+        <result column="icon_media_id" property="iconMediaId"/>
+        <result column="entry_url" property="entryUrl"/>
+        <result column="visibility" property="visibility"/>
+        <result column="status" property="status"/>
+        <result column="sort_order" property="sortOrder"/>
+        <result column="version" property="version"/>
+        <result column="deleted_at" property="deletedAt"/>
+        <result column="created_at" property="createdAt"/>
+        <result column="updated_at" property="updatedAt"/>
+    </resultMap>
+
+    <sql id="columns">
+        id, owner_id, name, slug, description, icon_media_id, entry_url, visibility, status,
+        sort_order, version, deleted_at, created_at, updated_at
+    </sql>
+
+    <!-- 后台列表和总数共用完整条件，关键字按字面值匹配。 -->
+    <sql id="ownerFilters">
+        owner_id = #{ownerId}
+        <choose>
+            <when test="inTrash">AND deleted_at IS NOT NULL</when>
+            <otherwise>AND deleted_at IS NULL</otherwise>
+        </choose>
+        <if test="status != null">AND status = #{status}</if>
+        <if test="visibility != null">AND visibility = #{visibility}</if>
+        <if test="keyword != null and keyword != ''">AND LOCATE(#{keyword}, name) &gt; 0</if>
+    </sql>
+
+    <sql id="ownedVersion">owner_id = #{ownerId} AND id = #{id} AND version = #{version}</sql>
+    <sql id="publicCondition">status = 'PUBLISHED' AND visibility = 'PUBLIC' AND deleted_at IS NULL</sql>
+
+    <!-- 新工具按草稿创建，状态、版本和时间使用表默认值。 -->
+    <insert id="insertDraft" parameterType="daoha.top.infrastructure.dao.po.ToolCatalogPO" useGeneratedKeys="true" keyProperty="id">
+        INSERT INTO tool_catalog (
+            owner_id, name, slug, description, icon_media_id, entry_url, visibility, sort_order
+        ) VALUES (
+            #{ownerId}, COALESCE(#{name}, ''), #{slug}, COALESCE(#{description}, ''),
+            #{iconMediaId}, #{entryUrl}, COALESCE(#{visibility}, 'PRIVATE'),
+            COALESCE(#{sortOrder}, 0)
+        )
+    </insert>
+
+    <select id="findByIdForOwner" resultMap="ToolCatalogMap">
+        SELECT <include refid="columns"/> FROM tool_catalog WHERE owner_id = #{ownerId} AND id = #{id}
+    </select>
+
+    <select id="listByOwner" resultMap="ToolCatalogMap">
+        SELECT <include refid="columns"/> FROM tool_catalog WHERE <include refid="ownerFilters"/>
+        ORDER BY updated_at DESC, id DESC LIMIT #{limit} OFFSET #{offset}
+    </select>
+
+    <select id="countByOwner" resultType="long">
+        SELECT COUNT(*) FROM tool_catalog WHERE <include refid="ownerFilters"/>
+    </select>
+
+    <!-- 显式编辑不改变归属、上下线状态或回收站标记。校验版本与写入是同一条 SQL。 -->
+    <update id="updateContent" parameterType="daoha.top.infrastructure.dao.po.ToolCatalogPO">
+        UPDATE tool_catalog SET
+            name = #{name}, slug = #{slug}, description = #{description},
+            icon_media_id = #{iconMediaId}, entry_url = #{entryUrl}, visibility = #{visibility},
+            sort_order = #{sortOrder}, version = version + 1
+        WHERE <include refid="ownedVersion"/> AND deleted_at IS NULL
+    </update>
+
+    <update id="publish">
+        UPDATE tool_catalog SET status = 'PUBLISHED', version = version + 1
+        WHERE <include refid="ownedVersion"/> AND deleted_at IS NULL AND status IN ('DRAFT', 'OFFLINE')
+    </update>
+
+    <update id="takeOffline">
+        UPDATE tool_catalog SET status = 'OFFLINE', version = version + 1
+        WHERE <include refid="ownedVersion"/> AND deleted_at IS NULL AND status = 'PUBLISHED'
+    </update>
+
+    <!-- 回收站保留原状态，恢复操作只清除删除时间。 -->
+    <update id="moveToTrash">
+        UPDATE tool_catalog SET deleted_at = UTC_TIMESTAMP(6), version = version + 1
+        WHERE <include refid="ownedVersion"/> AND deleted_at IS NULL
+    </update>
+
+    <update id="restore">
+        UPDATE tool_catalog SET deleted_at = NULL, version = version + 1
+        WHERE <include refid="ownedVersion"/> AND deleted_at IS NOT NULL
+    </update>
+
+    <select id="findPublicBySlug" resultMap="ToolCatalogMap">
+        SELECT <include refid="columns"/> FROM tool_catalog WHERE <include refid="publicCondition"/> AND slug = #{slug}
+    </select>
+
+    <select id="listPublic" resultMap="ToolCatalogMap">
+        SELECT <include refid="columns"/> FROM tool_catalog WHERE <include refid="publicCondition"/>
+        ORDER BY sort_order ASC, id DESC LIMIT #{limit} OFFSET #{offset}
+    </select>
+
+    <select id="countPublic" resultType="long">
+        SELECT COUNT(*) FROM tool_catalog WHERE <include refid="publicCondition"/>
+    </select>
+</mapper>

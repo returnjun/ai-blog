@@ -1,0 +1,49 @@
+package daoha.top.infrastructure.dao.po;
+
+import lombok.Data;
+
+import java.time.LocalDate;
+import java.time.LocalDateTime;
+
+/** article 表的一行，技术、生活、日记与独立页面共用这组字段。 */
+@Data
+public class ArticlePO {
+    /** 数据库生成的文章 ID。 */
+    private Long id;
+    /** 创建文章的管理员 ID。 */
+    private Long ownerId;
+    /** 回收站内仍保留的网址标识。 */
+    private String slug;
+    /** TECH、LIFE、DIARY 或 PAGE。 */
+    private String articleType;
+    /** 主题分类 ID，可为空。 */
+    private Long categoryId;
+    /** 文章标题，发布时必填。 */
+    private String title;
+    /** 手工编辑的摘要，可为空。 */
+    private String summary;
+    /** 当前 Markdown 正文，内嵌媒体使用 /media/{id}。 */
+    private String bodyMarkdown;
+    /** 封面媒体 ID，可为空。 */
+    private Long coverMediaId;
+    /** JSON 字符串数组，例如 ["Java","数据库"]。 */
+    private String tags;
+    /** PUBLIC 或 PRIVATE，和发布状态独立。 */
+    private String visibility;
+    /** DRAFT、PUBLISHED 或 OFFLINE。 */
+    private String status;
+    /** 内容本身对应的日期，例如日记日期。 */
+    private LocalDate contentDate;
+    /** 首次发布或定稿的 UTC 时间。 */
+    private LocalDateTime publishedAt;
+    /** 数字越小越靠前，空值表示未入选首页。 */
+    private Integer featuredRank;
+    /** 更新时传入读取到的版本，由 SQL 递增。 */
+    private Integer version;
+    /** 移入回收站的 UTC 时间，空值表示未删除。 */
+    private LocalDateTime deletedAt;
+    /** 数据库生成的 UTC 创建时间。 */
+    private LocalDateTime createdAt;
+    /** 数据库维护的 UTC 更新时间。 */
+    private LocalDateTime updatedAt;
+}

@@ -3,3 +3,23 @@ spring:
     name: blog-app
   profiles:
     active: dev
+  servlet:
+    multipart:
+      max-file-size: 25MB
+      max-request-size: 26MB
+
+server:
+  servlet:
+    session:
+      tracking-modes: cookie
+      cookie:
+        http-only: true
+        same-site: strict
+
+# 由应用模块加载基础设施层 DAO 对应的 SQL。
+personal-site:
+  upload-dir: ${PERSONAL_SITE_UPLOAD_DIR:./data/uploads}
+
+mybatis:
+  mapper-locations: classpath:/mybatis/mapper/*_mapper.xml
+  config-location: classpath:/mybatis/config/mybatis-config.xml

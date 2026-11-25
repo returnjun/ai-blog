@@ -1,0 +1,106 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="daoha.top.infrastructure.dao.IMediaAssetDao">
+    <resultMap id="mediaMap" type="daoha.top.infrastructure.dao.po.MediaAssetPO">
+        <id column="id" property="id"/>
+        <result column="owner_id" property="ownerId"/>
+        <result column="storage_provider" property="storageProvider"/>
+        <result column="bucket" property="bucket"/>
+        <result column="object_key" property="objectKey"/>
+        <result column="storage_location_hash" property="storageLocationHash"/>
+        <result column="original_name" property="originalName"/>
+        <result column="mime_type" property="mimeType"/>
+        <result column="size_bytes" property="sizeBytes"/>
+        <result column="width" property="width"/>
+        <result column="height" property="height"/>
+        <result column="duration_ms" property="durationMs"/>
+        <result column="visibility" property="visibility"/>
+        <result column="status" property="status"/>
+        <result column="created_at" property="createdAt"/>
+        <result column="updated_at" property="updatedAt"/>
+    </resultMap>
+
+    <sql id="mediaColumns">
+        id, owner_id, storage_provider, bucket, object_key, storage_location_hash, original_name,
+        mime_type, size_bytes, width, height, duration_ms, visibility, status, created_at, updated_at
+    </sql>
+
+    <!-- 上传入口仅登记位置和文件名；数据库初始化私密、上传中及大小。 -->
+    <insert id="insertUploading" useGeneratedKeys="true" keyProperty="id">
+        INSERT INTO media_asset (owner_id, storage_provider, bucket, object_key, original_name, mime_type)
+        VALUES (#{ownerId}, COALESCE(#{storageProvider}, 'LOCAL'), #{bucket}, #{objectKey}, #{originalName}, #{mimeType})
+    </insert>
+
+    <select id="findOwned" resultMap="mediaMap">
+        SELECT <include refid="mediaColumns"/> FROM media_asset WHERE owner_id = #{ownerId} AND id = #{id}
+    </select>
+
+    <!-- 每次显式申请数据库行锁，锁持续至调用方事务提交或回滚。 -->
+    <select id="findOwnedForUpdate" resultMap="mediaMap" flushCache="true" useCache="false">
+        SELECT <include refid="mediaColumns"/> FROM media_asset WHERE owner_id = #{ownerId} AND id = #{id}
+        FOR UPDATE
+    </select>
+
+    <select id="findPublicReady" resultMap="mediaMap">
+        SELECT <include refid="mediaColumns"/> FROM media_asset
+        WHERE id = #{id} AND status = 'READY' AND visibility = 'PUBLIC'
+    </select>
+
+    <sql id="ownedFilter">
+        WHERE owner_id = #{ownerId}
+        <if test="status != null">AND status = #{status}</if>
+        <if test="visibility != null">AND visibility = #{visibility}</if>
+    </sql>
+    <select id="listOwned" resultMap="mediaMap">
+        SELECT <include refid="mediaColumns"/> FROM media_asset <include refid="ownedFilter"/>
+        ORDER BY created_at DESC, id DESC LIMIT #{limit} OFFSET #{offset}
+    </select>
+    <select id="countOwned" resultType="long">
+        SELECT COUNT(*) FROM media_asset <include refid="ownedFilter"/>
+    </select>
+
+    <update id="completeUpload">
+        UPDATE media_asset SET size_bytes = #{sizeBytes}, width = #{width}, height = #{height},
+            duration_ms = #{durationMs}, status = 'READY'
+        WHERE owner_id = #{ownerId} AND id = #{id} AND status = 'UPLOADING'
+    </update>
+    <update id="updateVisibility">
+        UPDATE media_asset SET visibility = #{visibility}
+        WHERE owner_id = #{ownerId} AND id = #{id} AND status = 'READY'
+    </update>
+    <update id="moveStorage">
+        UPDATE media_asset SET storage_provider = #{provider}, bucket = #{bucket}, object_key = #{objectKey}
+        WHERE owner_id = #{ownerId} AND id = #{id} AND status = 'READY'
+          AND storage_location_hash = #{expectedHash}
+    </update>
+
+    <!-- 匹配完整数字 ID，包括链接后的参数、片段或 Markdown 标点。/media/12 不引用 /media/1。 -->
+    <sql id="mediaPathPattern">
+        CONVERT(CONCAT('/media/0*', CAST(#{id} AS CHAR), '([^0-9]|$)') USING utf8mb4) COLLATE utf8mb4_0900_as_cs
+    </sql>
+    <!-- 不按归属或发布状态过滤，避免遗漏其他内容对同一文件的引用。 -->
+    <sql id="anyReference">
+        EXISTS (SELECT 1 FROM admin_user WHERE avatar_media_id = #{id})
+        OR EXISTS (SELECT 1 FROM article
+                   WHERE cover_media_id = #{id} OR REGEXP_LIKE(body_markdown, <include refid="mediaPathPattern"/>, 'c'))
+        OR EXISTS (SELECT 1 FROM project
+                   WHERE cover_media_id = #{id} OR REGEXP_LIKE(body_markdown, <include refid="mediaPathPattern"/>, 'c'))
+        OR EXISTS (SELECT 1 FROM tool_catalog
+                   WHERE icon_media_id = #{id} OR REGEXP_LIKE(description, <include refid="mediaPathPattern"/>, 'c'))
+    </sql>
+    <select id="hasReferences" resultType="boolean" flushCache="true" useCache="false">
+        SELECT (<include refid="anyReference"/>)
+    </select>
+
+    <!-- 两个阶段分别复查引用，更新或删除时的判断与行操作处于同一条 SQL 中。 -->
+    <update id="markDeleting">
+        UPDATE media_asset SET status = 'DELETING'
+        WHERE owner_id = #{ownerId} AND id = #{id} AND status IN ('UPLOADING', 'READY')
+          AND NOT (<include refid="anyReference"/>)
+    </update>
+    <delete id="deleteAfterStorageRemoval">
+        DELETE FROM media_asset
+        WHERE owner_id = #{ownerId} AND id = #{id} AND status = 'DELETING'
+          AND NOT (<include refid="anyReference"/>)
+    </delete>
+</mapper>

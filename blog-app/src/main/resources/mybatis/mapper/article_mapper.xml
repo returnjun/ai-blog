@@ -1,0 +1,163 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="daoha.top.infrastructure.dao.IArticleDao">
+    <resultMap id="ArticleMap" type="daoha.top.infrastructure.dao.po.ArticlePO">
+        <id column="id" property="id"/>
+        <result column="owner_id" property="ownerId"/>
+        <result column="slug" property="slug"/>
+        <result column="article_type" property="articleType"/>
+        <result column="category_id" property="categoryId"/>
+        <result column="title" property="title"/>
+        <result column="summary" property="summary"/>
+        <result column="body_markdown" property="bodyMarkdown"/>
+        <result column="cover_media_id" property="coverMediaId"/>
+        <result column="tags" property="tags"/>
+        <result column="visibility" property="visibility"/>
+        <result column="status" property="status"/>
+        <result column="content_date" property="contentDate"/>
+        <result column="published_at" property="publishedAt"/>
+        <result column="featured_rank" property="featuredRank"/>
+        <result column="version" property="version"/>
+        <result column="deleted_at" property="deletedAt"/>
+        <result column="created_at" property="createdAt"/>
+        <result column="updated_at" property="updatedAt"/>
+    </resultMap>
+
+    <sql id="columns">
+        id, owner_id, slug, article_type, category_id, title, summary, body_markdown,
+        cover_media_id, tags, visibility, status, content_date, published_at,
+        featured_rank, version, deleted_at, created_at, updated_at
+    </sql>
+
+    <!-- 忽略调用方传入的生命周期字段，首次写入一定是未发布草稿。 -->
+    <insert id="insertDraft" parameterType="daoha.top.infrastructure.dao.po.ArticlePO"
+            useGeneratedKeys="true" keyProperty="id">
+        INSERT INTO article (owner_id, slug, article_type, category_id, title, summary, body_markdown,
+                             cover_media_id, tags, visibility, content_date, featured_rank)
+        VALUES (#{ownerId}, #{slug}, #{articleType}, #{categoryId}, COALESCE(#{title}, ''), #{summary},
+                COALESCE(#{bodyMarkdown}, ''), #{coverMediaId}, COALESCE(#{tags}, JSON_ARRAY()),
+                COALESCE(#{visibility}, 'PRIVATE'), #{contentDate}, #{featuredRank})
+    </insert>
+
+    <select id="findOwnedById" resultMap="ArticleMap">
+        SELECT <include refid="columns"/> FROM article WHERE owner_id = #{ownerId} AND id = #{id}
+    </select>
+
+    <sql id="ownedFilter">
+        owner_id = #{ownerId}
+        <choose>
+            <when test="inTrash">AND deleted_at IS NOT NULL</when>
+            <otherwise>AND deleted_at IS NULL</otherwise>
+        </choose>
+        <if test="articleType != null">AND article_type = #{articleType}</if>
+        <if test="status != null">AND status = #{status}</if>
+    </sql>
+
+    <select id="listOwned" resultMap="ArticleMap">
+        SELECT <include refid="columns"/> FROM article WHERE <include refid="ownedFilter"/>
+        ORDER BY updated_at DESC, id DESC LIMIT #{limit} OFFSET #{offset}
+    </select>
+
+    <select id="countOwned" resultType="long">
+        SELECT COUNT(*) FROM article WHERE <include refid="ownedFilter"/>
+    </select>
+
+    <!-- 公开详情、检索、计数与精选共享同一个可见性条件。 -->
+    <sql id="publicVisibility">
+        status = 'PUBLISHED' AND visibility = 'PUBLIC' AND deleted_at IS NULL
+    </sql>
+
+    <select id="findPublicById" resultMap="ArticleMap">
+        SELECT <include refid="columns"/> FROM article WHERE <include refid="publicVisibility"/> AND id = #{id}
+    </select>
+
+    <select id="findPublicBySlug" resultMap="ArticleMap">
+        SELECT <include refid="columns"/> FROM article WHERE <include refid="publicVisibility"/> AND slug = #{slug}
+    </select>
+
+    <sql id="publicFilter">
+        <include refid="publicVisibility"/>
+        <choose>
+            <when test="filter != null and filter.articleType != null">AND article_type = #{filter.articleType}</when>
+            <otherwise>AND article_type != 'PAGE'</otherwise>
+        </choose>
+        <if test="filter != null and filter.categoryId != null">AND category_id = #{filter.categoryId}</if>
+        <if test="filter != null and filter.tag != null">
+            AND JSON_CONTAINS(tags, JSON_QUOTE(#{filter.tag}))
+        </if>
+        <if test="filter != null and filter.keyword != null and filter.keyword != ''">
+            AND (LOCATE(#{filter.keyword}, title) > 0 OR LOCATE(#{filter.keyword}, summary) > 0
+                 OR LOCATE(#{filter.keyword}, body_markdown) > 0)
+        </if>
+        <if test="filter != null and filter.publishedFrom != null">AND published_at >= #{filter.publishedFrom}</if>
+        <if test="filter != null and filter.publishedBefore != null">AND published_at &lt; #{filter.publishedBefore}</if>
+    </sql>
+
+    <sql id="publicPage">
+        FROM article WHERE <include refid="publicFilter"/>
+        ORDER BY published_at DESC, id DESC LIMIT #{limit} OFFSET #{offset}
+    </sql>
+
+    <select id="listPublic" resultMap="ArticleMap">
+        SELECT <include refid="columns"/> <include refid="publicPage"/>
+    </select>
+
+    <!-- 即使按正文关键词检索，也只向列表调用者传输这些列。 -->
+    <select id="listPublicSummaries" resultMap="ArticleMap">
+        SELECT id, slug, article_type, title, summary, category_id, cover_media_id, tags, content_date, published_at
+        <include refid="publicPage"/>
+    </select>
+
+    <select id="countPublic" resultType="long">
+        SELECT COUNT(*) FROM article WHERE <include refid="publicFilter"/>
+    </select>
+
+    <select id="listPublicFeatured" resultMap="ArticleMap">
+        SELECT <include refid="columns"/> FROM article
+        WHERE <include refid="publicVisibility"/> AND article_type != 'PAGE' AND featured_rank IS NOT NULL
+        ORDER BY featured_rank, published_at DESC, id DESC LIMIT #{limit}
+    </select>
+
+    <!-- 可空编辑字段按传入值完整替换，允许清空分类、摘要、封面、日期和精选排名。 -->
+    <sql id="editFields">
+        slug = #{slug}, article_type = #{articleType}, category_id = #{categoryId}, title = #{title},
+        summary = #{summary}, body_markdown = #{bodyMarkdown}, cover_media_id = #{coverMediaId},
+        tags = #{tags}, visibility = #{visibility}, content_date = #{contentDate},
+        featured_rank = #{featuredRank}, version = version + 1
+    </sql>
+
+    <sql id="ownedVersion">
+        owner_id = #{ownerId} AND id = #{id} AND version = #{version}
+    </sql>
+
+    <update id="autosaveDraft">
+        UPDATE article SET <include refid="editFields"/>
+        WHERE <include refid="ownedVersion"/> AND deleted_at IS NULL AND status = 'DRAFT'
+    </update>
+
+    <update id="saveEdits">
+        UPDATE article SET <include refid="editFields"/>
+        WHERE <include refid="ownedVersion"/> AND deleted_at IS NULL
+    </update>
+
+    <update id="publish">
+        UPDATE article SET status = 'PUBLISHED', published_at = COALESCE(published_at, UTC_TIMESTAMP(6)),
+                           version = version + 1
+        WHERE <include refid="ownedVersion"/> AND deleted_at IS NULL AND status IN ('DRAFT', 'OFFLINE')
+    </update>
+
+    <update id="takeOffline">
+        UPDATE article SET status = 'OFFLINE', version = version + 1
+        WHERE <include refid="ownedVersion"/> AND deleted_at IS NULL AND status = 'PUBLISHED'
+    </update>
+
+    <update id="moveToTrash">
+        UPDATE article SET deleted_at = UTC_TIMESTAMP(6), version = version + 1
+        WHERE <include refid="ownedVersion"/> AND deleted_at IS NULL
+    </update>
+
+    <update id="restore">
+        UPDATE article SET deleted_at = NULL, version = version + 1
+        WHERE <include refid="ownedVersion"/> AND deleted_at IS NOT NULL
+    </update>
+</mapper>

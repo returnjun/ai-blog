@@ -1,0 +1,54 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="daoha.top.infrastructure.dao.ICategoryDao">
+
+    <resultMap id="row" type="daoha.top.infrastructure.dao.po.CategoryPO">
+        <id column="id" property="id"/>
+        <result column="name" property="name"/>
+        <result column="slug" property="slug"/>
+        <result column="sort_order" property="sortOrder"/>
+        <result column="created_at" property="createdAt"/>
+        <result column="updated_at" property="updatedAt"/>
+    </resultMap>
+
+    <sql id="columns">id, name, slug, sort_order, created_at, updated_at</sql>
+
+    <!-- 独立页面可通过固定网址访问，不计入分区文章数量。 -->
+    <sql id="publicArticle">
+        a.status = 'PUBLISHED' AND a.visibility = 'PUBLIC' AND a.deleted_at IS NULL AND a.article_type != 'PAGE'
+    </sql>
+
+    <insert id="insert" useGeneratedKeys="true" keyProperty="id">
+        INSERT INTO category (name, slug, sort_order) VALUES (#{name}, #{slug}, COALESCE(#{sortOrder}, 0))
+    </insert>
+
+    <select id="findById" resultMap="row">
+        SELECT <include refid="columns"/> FROM category WHERE id = #{id}
+    </select>
+
+    <select id="findBySlug" resultMap="row">
+        SELECT <include refid="columns"/> FROM category WHERE slug = #{slug}
+    </select>
+
+    <select id="listAll" resultMap="row">
+        SELECT <include refid="columns"/> FROM category ORDER BY sort_order, id
+    </select>
+
+    <select id="listPublic" resultMap="row">
+        SELECT <include refid="columns"/> FROM category c
+        WHERE EXISTS (SELECT 1 FROM article a WHERE a.category_id = c.id AND <include refid="publicArticle"/>)
+        ORDER BY c.sort_order, c.id
+    </select>
+
+    <select id="countPublicArticles" resultType="long">
+        SELECT COUNT(*) FROM article a WHERE a.category_id = #{id} AND <include refid="publicArticle"/>
+    </select>
+
+    <update id="update">
+        UPDATE category SET name = #{name}, slug = #{slug}, sort_order = #{sortOrder} WHERE id = #{id}
+    </update>
+
+    <delete id="deleteById">
+        DELETE FROM category WHERE id = #{id}
+    </delete>
+</mapper>

@@ -1,4 +1,8 @@
 target/
+/data/uploads/
+/data/log/
+/blog-app/data/uploads/
+/blog-app/data/log/
 !.mvn/wrapper/maven-wrapper.jar
 !**/src/main/**/target/
 !**/src/test/**/target/

@@ -1,0 +1,38 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="daoha.top.infrastructure.dao.ISiteSettingDao">
+
+    <resultMap id="row" type="daoha.top.infrastructure.dao.po.SiteSettingPO">
+        <id column="setting_key" property="settingKey"/>
+        <result column="setting_value" property="settingValue"/>
+        <result column="updated_at" property="updatedAt"/>
+    </resultMap>
+
+    <sql id="columns">setting_key, setting_value, updated_at</sql>
+
+    <select id="findByKey" resultMap="row">
+        SELECT <include refid="columns"/> FROM site_setting WHERE setting_key = #{key}
+    </select>
+
+    <select id="listAll" resultMap="row">
+        SELECT <include refid="columns"/> FROM site_setting ORDER BY setting_key
+    </select>
+
+    <insert id="insert">
+        INSERT INTO site_setting (setting_key, setting_value) VALUES (#{settingKey}, CAST(#{settingValue} AS JSON))
+    </insert>
+
+    <update id="update">
+        UPDATE site_setting SET setting_value = CAST(#{settingValue} AS JSON) WHERE setting_key = #{settingKey}
+    </update>
+
+    <!-- 以配置键为唯一条件，避免先查后写之间的并发竞争。 -->
+    <insert id="upsert">
+        INSERT INTO site_setting (setting_key, setting_value) VALUES (#{settingKey}, CAST(#{settingValue} AS JSON))
+        ON DUPLICATE KEY UPDATE setting_value = CAST(#{settingValue} AS JSON)
+    </insert>
+
+    <delete id="deleteByKey">
+        DELETE FROM site_setting WHERE setting_key = #{key}
+    </delete>
+</mapper>

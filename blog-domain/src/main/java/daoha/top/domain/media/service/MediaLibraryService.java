@@ -1,0 +1,103 @@
+package daoha.top.domain.media.service;
+
+import daoha.top.domain.media.adapter.port.IFileStore;
+import daoha.top.domain.media.adapter.repository.IMediaAssetRepository;
+import daoha.top.domain.media.model.entity.MediaAsset;
+import daoha.top.types.exception.SiteException;
+import java.io.*;
+import java.net.URLConnection;
+import java.nio.charset.StandardCharsets;
+import java.util.List;
+import java.util.UUID;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.support.TransactionTemplate;
+
+@Service
+public class MediaLibraryService {
+    private final IMediaAssetRepository assets;
+    private final IFileStore files;
+    private final TransactionTemplate transactions;
+    public MediaLibraryService(IMediaAssetRepository assets, IFileStore files, TransactionTemplate transactions) {
+        this.assets = assets; this.files = files; this.transactions = transactions;
+    }
+
+    public MediaAsset upload(long owner, String name, InputStream input) {
+        if (name == null || name.isBlank() || name.length() > 255 || name.chars().anyMatch(Character::isISOControl))
+            throw SiteException.invalid("文件名为空、过长或含控制字符");
+        if (!"LOCAL".equals(assets.defaultProvider())) throw SiteException.conflict("当前实例仅已启用本地文件存储");
+        BufferedInputStream stream = new BufferedInputStream(input);
+        String mime = detectType(stream);
+        String key = UUID.randomUUID().toString();
+        // 先提交位置预留。进程中断后，未完成的文件仍能由管理端定位和清理。
+        long id = transactions.execute(s -> assets.start(owner,key,name,mime));
+        return transactions.execute(s -> {
+            MediaAsset reserved = assets.lock(owner,id);
+            if (reserved == null || !"UPLOADING".equals(reserved.status())) throw SiteException.conflict("上传已取消");
+            long bytes = files.writeNew(key, stream);
+            assets.complete(owner,id,bytes);
+            return assets.owned(owner,id);
+        });
+    }
+
+    private String detectType(BufferedInputStream input) {
+        try {
+            input.mark(64);
+            byte[] header = input.readNBytes(16);
+            input.reset();
+            String detected = URLConnection.guessContentTypeFromStream(input);
+            if ("image/png".equals(detected) || "image/jpeg".equals(detected) || "image/gif".equals(detected))
+                return detected;
+            String signature = new String(header, StandardCharsets.ISO_8859_1);
+            if (signature.startsWith("RIFF") && signature.startsWith("WEBP", 8)) return "image/webp";
+            if (signature.startsWith("ftyp", 4)) return "video/mp4";
+            return "application/octet-stream";
+        } catch (IOException e) { throw new UncheckedIOException(e); }
+    }
+
+    public record Listing(List<MediaAsset> items, long total) {}
+    public Listing list(long owner, int page, int size) {
+        if (page < 1 || size < 1 || size > 100) throw SiteException.invalid("分页参数超出范围");
+        return new Listing(assets.list(owner,((long) page - 1) * size,size), assets.count(owner));
+    }
+
+    public MediaAsset visibility(long owner, long id, String visibility) {
+        if (!"PUBLIC".equals(visibility) && !"PRIVATE".equals(visibility)) throw SiteException.invalid("访问范围无效");
+        return transactions.execute(s -> {
+            MediaAsset current = assets.lock(owner,id);
+            if (current == null) throw SiteException.notFound("媒体不存在");
+            if (!current.ready()) throw SiteException.conflict("文件尚不可用");
+            assets.visibility(owner,id,visibility);
+            return assets.owned(owner,id);
+        });
+    }
+
+    public record Download(MediaAsset asset, InputStream stream) {}
+    public Download open(Long owner, long id) {
+        MediaAsset asset = assets.publicReady(id);
+        if (asset == null && owner != null) asset = assets.owned(owner,id);
+        if (asset == null || !asset.ready()) throw SiteException.notFound("媒体不存在");
+        requireLocal(asset);
+        return new Download(asset, files.open(asset.key()));
+    }
+
+    public void delete(long owner, long id) {
+        transactions.executeWithoutResult(s -> {
+            MediaAsset current = assets.lock(owner,id);
+            if (current == null) throw SiteException.notFound("媒体不存在");
+            requireLocal(current);
+            if (!"DELETING".equals(current.status()) && !assets.markDeleting(owner,id))
+                throw SiteException.conflict("媒体仍有引用，请先移除引用");
+        });
+        transactions.executeWithoutResult(s -> {
+            MediaAsset current = assets.lock(owner,id);
+            if (current == null) return;
+            if (!"DELETING".equals(current.status())) throw SiteException.conflict("媒体状态已改变");
+            if (!assets.remove(owner,id)) throw SiteException.conflict("媒体仍有引用");
+            // 元数据删除尚未提交，行锁持续到文件清理成功，失败时回滚为 DELETING。
+            files.delete(current.key());
+        });
+    }
+    private void requireLocal(MediaAsset asset) {
+        if (!"LOCAL".equals(asset.provider())) throw SiteException.conflict("此文件的云存储适配器尚未配置");
+    }
+}

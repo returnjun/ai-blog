@@ -1,0 +1,37 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light">
+  <title>编辑室 · 个人网站</title>
+  <link rel="stylesheet" href="/admin/admin.css">
+  <script defer src="/admin/admin.js"></script>
+</head>
+<body>
+  <header class="mast">
+    <a class="brand" href="/admin/index.html"><span class="stamp" aria-hidden="true">編</span> 编辑室</a>
+    <div class="mast-actions">
+      <a class="site-link" href="/">查看网站 <span aria-hidden="true">↗</span></a>
+      <span id="account" hidden></span><button id="logout" class="plain" type="button" hidden>退出登录</button>
+    </div>
+  </header>
+  <main id="signin" class="signin" hidden>
+    <div class="signin-card">
+      <h1>站主登录</h1>
+      <form id="login-form">
+        <label>登录名<input name="username" autocomplete="username" required maxlength="50"></label>
+        <label>密码<input name="password" type="password" autocomplete="current-password" required></label>
+        <button class="primary" type="submit">登录编辑室</button>
+        <p id="login-status" role="status" class="message"></p>
+      </form>
+    </div>
+  </main>
+  <div id="workspace" class="workspace" hidden>
+    <nav id="sections" class="rail" aria-label="管理栏目"></nav>
+    <main id="screen" tabindex="-1" aria-label="编辑工作区"></main>
+  </div>
+  <p id="notice" class="notice" role="status" aria-live="polite"></p>
+  <noscript>请启用 JavaScript 以使用编辑室。</noscript>
+</body>
+</html>

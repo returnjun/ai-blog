@@ -1,0 +1,73 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="daoha.top.infrastructure.dao.IAdminUserDao">
+
+    <resultMap id="row" type="daoha.top.infrastructure.dao.po.AdminUserPO">
+        <id column="id" property="id"/>
+        <result column="username" property="username"/>
+        <result column="password_hash" property="passwordHash"/>
+        <result column="nickname" property="nickname"/>
+        <result column="email" property="email"/>
+        <result column="avatar_media_id" property="avatarMediaId"/>
+        <result column="status" property="status"/>
+        <result column="created_at" property="createdAt"/>
+        <result column="updated_at" property="updatedAt"/>
+    </resultMap>
+
+    <sql id="profileColumns">
+        id, username, nickname, email, avatar_media_id, status, created_at, updated_at
+    </sql>
+
+    <sql id="initializationLockName">
+        CONCAT('blog:first-admin:', LEFT(SHA2(DATABASE(), 256), 40))
+    </sql>
+    <select id="acquireInitializationLock" resultType="boolean" useCache="false" flushCache="true">
+        SELECT GET_LOCK(<include refid="initializationLockName"/>, 15)
+    </select>
+    <select id="releaseInitializationLock" resultType="boolean" useCache="false" flushCache="true">
+        SELECT RELEASE_LOCK(<include refid="initializationLockName"/>)
+    </select>
+
+    <insert id="insert" useGeneratedKeys="true" keyProperty="id">
+        INSERT INTO admin_user (username, password_hash, nickname, email, status)
+        VALUES (#{username}, #{passwordHash}, COALESCE(#{nickname}, ''),
+                #{email}, COALESCE(#{status}, 'ENABLED'))
+    </insert>
+
+    <select id="findById" resultMap="row">
+        SELECT <include refid="profileColumns"/> FROM admin_user WHERE id = #{id}
+    </select>
+
+    <!-- 仅登录流程需要读取哈希。 -->
+    <select id="findEnabledByUsername" resultMap="row">
+        SELECT <include refid="profileColumns"/>, password_hash FROM admin_user
+        WHERE username = #{username} AND status = 'ENABLED'
+    </select>
+
+    <select id="list" resultMap="row">
+        SELECT <include refid="profileColumns"/> FROM admin_user
+        <where><if test="status != null">status = #{status}</if></where>
+        ORDER BY id LIMIT #{limit} OFFSET #{offset}
+    </select>
+
+    <update id="updateProfile">
+        UPDATE admin_user SET nickname = #{nickname}, email = #{email}, avatar_media_id = #{avatarMediaId}
+        WHERE id = #{id}
+        <if test="avatarMediaId != null">
+            AND EXISTS (SELECT 1 FROM media_asset WHERE id = #{avatarMediaId} AND owner_id = #{id} AND status = 'READY')
+        </if>
+    </update>
+
+    <update id="changePassword">
+        UPDATE admin_user SET password_hash = #{newHash}
+        WHERE id = #{id} AND BINARY password_hash = BINARY #{oldHash}
+    </update>
+
+    <update id="updateStatus">
+        UPDATE admin_user SET status = #{status} WHERE id = #{id}
+    </update>
+
+    <delete id="deleteDisabled">
+        DELETE FROM admin_user WHERE id = #{id} AND status = 'DISABLED'
+    </delete>
+</mapper>

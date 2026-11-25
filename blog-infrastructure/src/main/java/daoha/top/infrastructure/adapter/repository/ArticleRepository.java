@@ -1,0 +1,140 @@
+package daoha.top.infrastructure.adapter.repository;
+
+import com.alibaba.fastjson.JSON;
+import daoha.top.domain.content.adapter.repository.IArticleRepository;
+import daoha.top.domain.content.model.entity.PublicArticleEntity;
+import daoha.top.domain.content.model.entity.PublicArticleSummary;
+import daoha.top.domain.content.model.entity.ManagedArticle;
+import daoha.top.domain.content.model.valobj.ArticleAction;
+import daoha.top.domain.content.model.valobj.ArticleContent;
+import daoha.top.domain.content.model.valobj.ArticleSearch;
+import daoha.top.types.exception.SiteException;
+import daoha.top.types.model.PageResult;
+import daoha.top.infrastructure.dao.IArticleDao;
+import daoha.top.infrastructure.dao.po.ArticlePO;
+import org.springframework.stereotype.Repository;
+import org.springframework.dao.DuplicateKeyException;
+import org.springframework.dao.DataIntegrityViolationException;
+
+import java.time.Instant;
+import java.time.LocalDateTime;
+import java.time.ZoneOffset;
+import java.util.Optional;
+
+/** 调用文章 Mapper 的公开详情查询，把数据库表示转换为内容域使用的实体。 */
+@Repository
+public class ArticleRepository implements IArticleRepository {
+    private final IArticleDao articleDao;
+
+    public ArticleRepository(IArticleDao articleDao) {
+        this.articleDao = articleDao;
+    }
+
+    @Override
+    public Optional<PublicArticleEntity> findPublicBySlug(String slug) {
+        return Optional.ofNullable(articleDao.findPublicBySlug(slug)).map(this::toPublicArticle);
+    }
+
+    @Override
+    public PageResult<PublicArticleSummary> search(ArticleSearch filter, long offset, int size) {
+        var criteria = new IArticleDao.PublicFilter(filter.type(), filter.categoryId(), filter.tag(), filter.keyword(), null, null);
+        var items = articleDao.listPublicSummaries(criteria, offset, size).stream().map(this::toSummary).toList();
+        return new PageResult<>(items, articleDao.countPublic(criteria));
+    }
+
+    private PublicArticleSummary toSummary(ArticlePO row) {
+        return new PublicArticleSummary(row.getId(), row.getSlug(), row.getArticleType(), row.getTitle(), row.getSummary(),
+                row.getCategoryId(), row.getCoverMediaId(), JSON.parseArray(row.getTags(), String.class),
+                row.getContentDate(), utc(row.getPublishedAt()));
+    }
+
+    @Override
+    public Optional<ManagedArticle> findOwned(long owner, long id) {
+        return Optional.ofNullable(articleDao.findOwnedById(owner, id)).map(this::toManaged);
+    }
+
+    @Override
+    public PageResult<ManagedArticle> listOwned(long owner, boolean trash, long offset, int size) {
+        var items = articleDao.listOwned(owner, null, null, trash, offset, size).stream().map(this::toManaged).toList();
+        return new PageResult<>(items, articleDao.countOwned(owner, null, null, trash));
+    }
+
+    @Override
+    public long createDraft(long owner, ArticleContent content) {
+        ArticlePO row = writable(owner, content);
+        try {
+            articleDao.insertDraft(row);
+            return row.getId();
+        } catch (DataIntegrityViolationException e) {
+            throw writeConflict(e);
+        }
+    }
+
+    @Override
+    public boolean save(long owner, long id, int version, ArticleContent content, boolean autosave) {
+        ArticlePO row = writable(owner, content);
+        row.setId(id);
+        row.setVersion(version);
+        try {
+            return (autosave ? articleDao.autosaveDraft(row) : articleDao.saveEdits(row)) == 1;
+        } catch (DataIntegrityViolationException e) {
+            throw writeConflict(e);
+        }
+    }
+
+    private RuntimeException writeConflict(DataIntegrityViolationException error) {
+        if (error instanceof DuplicateKeyException) return SiteException.conflict("该文章地址已被使用");
+        // 分类可能在验证与保存之间被另一个事务移除，外键提供最终一致性。
+        if (error.getMostSpecificCause() instanceof java.sql.SQLException sql && sql.getErrorCode() == 1452)
+            return SiteException.conflict("引用的分类或媒体已经变化，请刷新后重试");
+        return error;
+    }
+
+    @Override
+    public boolean transition(long owner, long id, int version, ArticleAction action) {
+        return switch (action) {
+            case PUBLISH -> articleDao.publish(owner, id, version) == 1;
+            case OFFLINE -> articleDao.takeOffline(owner, id, version) == 1;
+            case TRASH -> articleDao.moveToTrash(owner, id, version) == 1;
+            case RESTORE -> articleDao.restore(owner, id, version) == 1;
+        };
+    }
+
+    private ArticlePO writable(long owner, ArticleContent content) {
+        ArticlePO row = new ArticlePO();
+        row.setOwnerId(owner);
+        row.setSlug(content.slug());
+        row.setArticleType(content.articleType());
+        row.setTitle(content.title());
+        row.setSummary(content.summary());
+        row.setBodyMarkdown(content.bodyMarkdown());
+        row.setCategoryId(content.categoryId());
+        row.setCoverMediaId(content.coverMediaId());
+        row.setTags(JSON.toJSONString(content.tags()));
+        row.setVisibility(content.visibility());
+        row.setContentDate(content.contentDate());
+        row.setFeaturedRank(content.featuredRank());
+        return row;
+    }
+
+    private ManagedArticle toManaged(ArticlePO row) {
+        var content = new ArticleContent(row.getSlug(), row.getArticleType(), row.getTitle(), row.getSummary(),
+                row.getBodyMarkdown(), row.getCategoryId(), row.getCoverMediaId(),
+                JSON.parseArray(row.getTags(), String.class), row.getVisibility(), row.getContentDate(), row.getFeaturedRank());
+        return new ManagedArticle(row.getId(), content, row.getStatus(), row.getVersion(), utc(row.getCreatedAt()),
+                utc(row.getUpdatedAt()), utc(row.getPublishedAt()), utc(row.getDeletedAt()));
+    }
+
+    private Instant utc(LocalDateTime time) {
+        return time == null ? null : time.toInstant(ZoneOffset.UTC);
+    }
+
+    /** 标签存为 JSON 文字数组，DATETIME(6) 按建表约定保存 UTC。 */
+    private PublicArticleEntity toPublicArticle(ArticlePO article) {
+        return new PublicArticleEntity(
+                article.getId(), article.getSlug(), article.getArticleType(), article.getTitle(),
+                article.getSummary(), article.getBodyMarkdown(), article.getCategoryId(),
+                article.getCoverMediaId(), JSON.parseArray(article.getTags(), String.class),
+                article.getContentDate(), article.getPublishedAt().toInstant(ZoneOffset.UTC));
+    }
+}
