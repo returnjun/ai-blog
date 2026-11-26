@@ -4,7 +4,7 @@ import daoha.top.api.IAdminArticleService;
 import daoha.top.api.dto.*;
 import daoha.top.api.response.Response;
 import daoha.top.domain.content.model.entity.ManagedArticle;
-import daoha.top.domain.content.model.valobj.ArticleAction;
+import daoha.top.domain.publication.model.valobj.PublicationAction;
 import daoha.top.domain.content.model.valobj.ArticleContent;
 import daoha.top.domain.content.service.ArticleManagementService;
 import daoha.top.types.enums.ResponseCode;
@@ -55,7 +55,7 @@ public class AdminArticleController implements IAdminArticleService {
     public Response<ManagedArticleDTO> transition(@PathVariable("id") long id, @PathVariable("action") String action,
                                                   @RequestBody ArticleVersionDTO input) {
         return success(dto(articles.transition(session.currentId(), id, input.version(),
-                ArticleAction.valueOf(action.toUpperCase(Locale.ROOT)))));
+                PublicationAction.valueOf(action.toUpperCase(Locale.ROOT)))));
     }
 
     private ArticleContent content(ArticleWriteDTO request) {

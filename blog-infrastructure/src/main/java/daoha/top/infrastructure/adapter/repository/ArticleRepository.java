@@ -5,7 +5,7 @@ import daoha.top.domain.content.adapter.repository.IArticleRepository;
 import daoha.top.domain.content.model.entity.PublicArticleEntity;
 import daoha.top.domain.content.model.entity.PublicArticleSummary;
 import daoha.top.domain.content.model.entity.ManagedArticle;
-import daoha.top.domain.content.model.valobj.ArticleAction;
+import daoha.top.domain.publication.model.valobj.PublicationAction;
 import daoha.top.domain.content.model.valobj.ArticleContent;
 import daoha.top.domain.content.model.valobj.ArticleSearch;
 import daoha.top.types.exception.SiteException;
@@ -91,7 +91,7 @@ public class ArticleRepository implements IArticleRepository {
     }
 
     @Override
-    public boolean transition(long owner, long id, int version, ArticleAction action) {
+    public boolean transition(long owner, long id, int version, PublicationAction action) {
         return switch (action) {
             case PUBLISH -> articleDao.publish(owner, id, version) == 1;
             case OFFLINE -> articleDao.takeOffline(owner, id, version) == 1;

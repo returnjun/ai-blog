@@ -3,7 +3,7 @@ package daoha.top.domain.content.adapter.repository;
 import daoha.top.domain.content.model.entity.PublicArticleEntity;
 import daoha.top.domain.content.model.entity.PublicArticleSummary;
 import daoha.top.domain.content.model.entity.ManagedArticle;
-import daoha.top.domain.content.model.valobj.ArticleAction;
+import daoha.top.domain.publication.model.valobj.PublicationAction;
 import daoha.top.domain.content.model.valobj.ArticleContent;
 import daoha.top.domain.content.model.valobj.ArticleSearch;
 import daoha.top.types.model.PageResult;
@@ -19,5 +19,5 @@ public interface IArticleRepository {
     PageResult<ManagedArticle> listOwned(long owner, boolean trash, long offset, int size);
     long createDraft(long owner, ArticleContent content);
     boolean save(long owner, long id, int version, ArticleContent content, boolean autosave);
-    boolean transition(long owner, long id, int version, ArticleAction action);
+    boolean transition(long owner, long id, int version, PublicationAction action);
 }

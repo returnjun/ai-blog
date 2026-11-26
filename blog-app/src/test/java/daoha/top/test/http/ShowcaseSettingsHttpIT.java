@@ -30,6 +30,7 @@ class ShowcaseSettingsHttpIT {
         assertEquals(expected, response.getStatusCode(), () -> String.valueOf(response.getBody()));
         assertNotNull(response.getBody());
         if (expected.is2xxSuccessful()) assertEquals("0000", response.getBody().path("code").asText());
+        if (expected == HttpStatus.BAD_REQUEST) assertEquals("0002", response.getBody().path("code").asText());
         return response.getBody().path("data");
     }
 
@@ -51,6 +52,8 @@ class ShowcaseSettingsHttpIT {
                 call(other, HttpMethod.GET, path, null, HttpStatus.NOT_FOUND);
                 call(null, HttpMethod.GET, "/projects/" + slug, null, HttpStatus.NOT_FOUND);
                 change(admin, path, "publish", 0, HttpStatus.BAD_REQUEST);
+                assertEquals(1, jdbc.queryForObject("SELECT COUNT(*) FROM project WHERE id=? AND owner_id=? "
+                        + "AND status='DRAFT' AND version=0", Integer.class, id, admin.id()));
                 var edit = Map.of("name", "学习作品", "slug", slug, "version", 0, "bodyMarkdown", "技术说明",
                         "techStack", List.of(" Java ", "", "Java", slug), "developmentStage", "DEVELOPING");
                 JsonNode edited = call(admin, HttpMethod.PUT, path, edit, HttpStatus.OK);
@@ -105,6 +108,9 @@ class ShowcaseSettingsHttpIT {
                 change(admin, path, "trash", 3, HttpStatus.OK);
                 jdbc.update("UPDATE media_asset SET visibility = 'PRIVATE' WHERE id = ? AND owner_id = ?", icon, admin.id());
                 change(admin, path, "restore", 4, HttpStatus.BAD_REQUEST);
+                assertEquals(1, jdbc.queryForObject("SELECT COUNT(*) FROM tool_catalog WHERE id=? AND owner_id=? "
+                        + "AND status='PUBLISHED' AND version=4 AND deleted_at IS NOT NULL",
+                        Integer.class, draft.path("id").asLong(), admin.id()));
                 call(null, HttpMethod.GET, "/tools/" + slug, null, HttpStatus.NOT_FOUND);
             } finally {
                 jdbc.update("DELETE FROM tool_catalog WHERE owner_id = ?", admin.id());
@@ -116,9 +122,14 @@ class ShowcaseSettingsHttpIT {
     @Test
     void settingsPreserveTypesAndExposeOnlyDisplayKeys() {
         call(null, HttpMethod.GET, "/admin/settings", null, HttpStatus.UNAUTHORIZED);
+        String providers = "/admin/settings/storage-providers";
+        call(null, HttpMethod.GET, providers, null, HttpStatus.UNAUTHORIZED);
         try (AdminHttpFixture admin = AdminHttpFixture.create(admins, http)) {
             JsonNode original = call(admin, HttpMethod.GET, "/admin/settings", null, HttpStatus.OK);
-            assertTrue(original.has("media_default_storage"));
+            assertEquals("LOCAL", original.path("media_default_storage").asText());
+            JsonNode available = call(admin, HttpMethod.GET, providers, null, HttpStatus.OK);
+            assertEquals("本地存储", available.path("LOCAL").asText());
+            assertFalse(available.has("COS"));
             int before = original.path("page_size").intValue();
             int next = before == 17 ? 18 : 17;
             try {
@@ -131,6 +142,8 @@ class ShowcaseSettingsHttpIT {
                 call(admin, HttpMethod.PUT, "/admin/settings/page_size", Map.of("value", "17"), HttpStatus.BAD_REQUEST);
                 call(admin, HttpMethod.PUT, "/admin/settings/site_timezone", Map.of("value", "Unknown/Zone"), HttpStatus.BAD_REQUEST);
                 call(admin, HttpMethod.PUT, "/admin/settings/media_default_storage", Map.of("value", "COS"), HttpStatus.BAD_REQUEST);
+                assertEquals("LOCAL", jdbc.queryForObject("SELECT JSON_UNQUOTE(setting_value) "
+                        + "FROM site_setting WHERE setting_key='media_default_storage'", String.class));
                 call(admin, HttpMethod.PUT, "/admin/settings/unknown", Map.of("value", 1), HttpStatus.BAD_REQUEST);
             } finally {
                 // 将本站在测试开始时的分页值原样恢复。

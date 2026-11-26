@@ -1,6 +1,5 @@
 package daoha.top.domain.content.model.entity;
 
-import daoha.top.domain.content.model.valobj.ArticleAction;
 import daoha.top.domain.content.model.valobj.ArticleContent;
 import daoha.top.types.exception.SiteException;
 import java.time.Instant;
@@ -16,17 +15,6 @@ public record ManagedArticle(long id, ArticleContent content, String status, int
     public void requireEditable(boolean autosave) {
         if (deletedAt != null) throw SiteException.conflict("请先从回收站恢复文章");
         if (autosave && !"DRAFT".equals(status)) throw SiteException.conflict("只允许自动保存草稿");
-    }
-
-    public void requireAction(ArticleAction action) {
-        boolean allowed = switch (action) {
-            case RESTORE -> deletedAt != null;
-            case TRASH -> deletedAt == null;
-            case OFFLINE -> deletedAt == null && "PUBLISHED".equals(status);
-            case PUBLISH -> deletedAt == null && ("DRAFT".equals(status) || "OFFLINE".equals(status));
-        };
-        if (!allowed) throw SiteException.conflict("文章当前状态不支持此操作");
-        if (action == ArticleAction.PUBLISH) content.requirePublishable();
     }
 
     public boolean published() {

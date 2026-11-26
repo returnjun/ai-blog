@@ -1,6 +1,6 @@
 package daoha.top.domain.showcase.service;
 
-import daoha.top.domain.media.service.MediaReferenceService;
+import daoha.top.domain.publication.service.factory.PublicationRuleFactory;
 import daoha.top.domain.showcase.adapter.repository.IProjectRepository;
 import daoha.top.domain.showcase.model.entity.Project;
 import daoha.top.domain.showcase.model.entity.ShowcaseEntry;
@@ -13,8 +13,8 @@ import org.springframework.transaction.annotation.Transactional;
 public class ProjectService extends ShowcaseEditor<Project> {
     private final IProjectRepository repository;
 
-    public ProjectService(IProjectRepository repository, MediaReferenceService media) {
-        super(repository, media);
+    public ProjectService(IProjectRepository repository, PublicationRuleFactory publication) {
+        super(repository, publication);
         this.repository = repository;
     }
 

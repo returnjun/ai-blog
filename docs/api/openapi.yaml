@@ -1,0 +1,2871 @@
+openapi: 3.0.3
+info:
+  title: 个人网站 · 前端 HTTP 接口
+  version: v1
+  description: '按当前 Spring MVC 路由编写。访客可直接读取公开内容；管理员通过同源 Cookie 会话操作写作台。所有 JSON 成功响应的 code 均为字符串 0000，业务负载在 data。分页使用 items 与 total，媒体文件在
+    /media/{id} 返回原始字节。管理端写请求统一携带 X-Blog-Request: 1。每次保存使用最近一次成功响应中的 version。在同源页面或同源开发代理中联调后台。'
+servers:
+  - url: http://127.0.0.1:8091
+    description: 本机默认服务，可替换为实际部署地址
+tags:
+  - name: 身份与会话
+  - name: 站点设置
+  - name: 文章
+  - name: 分类
+  - name: 作品
+  - name: 工具
+  - name: 媒体
+paths:
+  /api/v1/admin/session:
+    post:
+      operationId: loginAdminSession
+      tags:
+        - 身份与会话
+      summary: 管理员登录
+      description: 同源请求，凭据错误或账号停用时均为 401 / 0401。成功后浏览器保存服务端会话 Cookie（HttpOnly、SameSite=Strict）。
+      security: []
+      parameters:
+        - $ref: '#/components/parameters/WriteHeader'
+      responses:
+        '200':
+          $ref: '#/components/responses/OkLogin'
+        '400':
+          $ref: '#/components/responses/Error400'
+        '401':
+          $ref: '#/components/responses/Error401'
+        '403':
+          $ref: '#/components/responses/Error403'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AdminLoginRequest'
+    get:
+      operationId: getAdminSession
+      tags:
+        - 身份与会话
+      summary: 查询当前登录身份
+      description: 页面初始化时调用，未登录、会话过期或失效返回 401 / 0401。
+      security:
+        - adminSession: []
+      responses:
+        '200':
+          $ref: '#/components/responses/OkAdminProfile'
+        '401':
+          $ref: '#/components/responses/Error401'
+        '403':
+          $ref: '#/components/responses/Error403'
+    delete:
+      operationId: logoutAdminSession
+      tags:
+        - 身份与会话
+      summary: 退出当前会话
+      description: 使当前服务端会话失效，成功时 info 为“已退出”、data 为 null。退出需要有效会话。
+      security:
+        - adminSession: []
+      parameters:
+        - $ref: '#/components/parameters/WriteHeader'
+      responses:
+        '200':
+          $ref: '#/components/responses/OkLogout'
+        '401':
+          $ref: '#/components/responses/Error401'
+        '403':
+          $ref: '#/components/responses/Error403'
+  /api/v1/admin/media:
+    post:
+      operationId: uploadAdminMedia
+      tags:
+        - 媒体
+      summary: 上传单个媒体文件
+      description: 选择一个 file 字段，用 FormData 让浏览器生成 multipart 边界。单个文件最多 25 MB，整个请求最多 26 MB。原始文件名须为 1–255 字符、有非空白内容且不含控制字符。新文件默认 PRIVATE，成功响应为
+        READY。超限返回 413 / 0413。
+      security:
+        - adminSession: []
+      parameters:
+        - $ref: '#/components/parameters/WriteHeader'
+      responses:
+        '200':
+          $ref: '#/components/responses/OkMediaAsset'
+        '400':
+          $ref: '#/components/responses/Error400'
+        '401':
+          $ref: '#/components/responses/Error401'
+        '403':
+          $ref: '#/components/responses/Error403'
+        '409':
+          $ref: '#/components/responses/Error409'
+        '413':
+          $ref: '#/components/responses/Error413'
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              required:
+                - file
+              properties:
+                file:
+                  type: string
+                  format: binary
+    get:
+      operationId: listAdminMedia
+      tags:
+        - 媒体
+      summary: 分页查询我的媒体库
+      description: 含上传中、就绪和删除中的记录，按创建时间和 ID 倒序。默认第一页、每页 20 条。
+      security:
+        - adminSession: []
+      parameters:
+        - $ref: '#/components/parameters/Page'
+        - $ref: '#/components/parameters/Size'
+      responses:
+        '200':
+          $ref: '#/components/responses/OkMediaAssetPage'
+        '400':
+          $ref: '#/components/responses/Error400'
+        '401':
+          $ref: '#/components/responses/Error401'
+        '403':
+          $ref: '#/components/responses/Error403'
+  /api/v1/admin/media/{id}/visibility:
+    put:
+      operationId: updateAdminMediaVisibility
+      tags:
+        - 媒体
+      summary: 设置文件公开或私密
+      description: 只允许修改所有者的 READY 媒体，未就绪返回 409。改为 PRIVATE 会即时影响引用该文件的所有公开页面。
+      security:
+        - adminSession: []
+      parameters:
+        - $ref: '#/components/parameters/Id'
+        - $ref: '#/components/parameters/WriteHeader'
+      responses:
+        '200':
+          $ref: '#/components/responses/OkMediaAsset'
+        '400':
+          $ref: '#/components/responses/Error400'
+        '401':
+          $ref: '#/components/responses/Error401'
+        '403':
+          $ref: '#/components/responses/Error403'
+        '404':
+          $ref: '#/components/responses/Error404'
+        '409':
+          $ref: '#/components/responses/Error409'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/MediaVisibilityUpdate'
+            example:
+              visibility: PUBLIC
+  /api/v1/admin/media/{id}:
+    delete:
+      operationId: deleteAdminMedia
+      tags:
+        - 媒体
+      summary: 删除自己的媒体文件
+      description: 移除封面、图标、头像及正文引用后再删除，草稿和回收站的记录也可能阻止删除。仍有引用或文件所在存储未启用时返回 409，成功时 data 为 null。
+      security:
+        - adminSession: []
+      parameters:
+        - $ref: '#/components/parameters/Id'
+        - $ref: '#/components/parameters/WriteHeader'
+      responses:
+        '200':
+          $ref: '#/components/responses/OkVoid'
+        '400':
+          $ref: '#/components/responses/Error400'
+        '401':
+          $ref: '#/components/responses/Error401'
+        '403':
+          $ref: '#/components/responses/Error403'
+        '404':
+          $ref: '#/components/responses/Error404'
+        '409':
+          $ref: '#/components/responses/Error409'
+  /media/{id}:
+    get:
+      operationId: readMediaFile
+      tags:
+        - 媒体
+      summary: 读取或下载媒体字节
+      description: 访客可读取 READY 的公开文件，所有者携带有效会话也可读取自己的私密文件。未就绪、无权访问私密文件或记录不存在返回 404，已有记录的存储适配器未启用返回 409。成功时直接返回文件字节。
+      security:
+        - {}
+        - adminSession: []
+      parameters:
+        - $ref: '#/components/parameters/Id'
+      responses:
+        '200':
+          description: 文件字节。识别的图片与 MP4 可内联显示，其他文件按附件下载。
+          headers:
+            Content-Disposition:
+              schema:
+                type: string
+              description: inline 或 attachment，含原始文件名。
+            Cache-Control:
+              schema:
+                type: string
+                enum:
+                  - no-store
+            X-Content-Type-Options:
+              schema:
+                type: string
+                enum:
+                  - nosniff
+          content:
+            image/png:
+              schema:
+                type: string
+                format: binary
+            image/jpeg:
+              schema:
+                type: string
+                format: binary
+            image/gif:
+              schema:
+                type: string
+                format: binary
+            image/webp:
+              schema:
+                type: string
+                format: binary
+            video/mp4:
+              schema:
+                type: string
+                format: binary
+            application/octet-stream:
+              schema:
+                type: string
+                format: binary
+        '400':
+          $ref: '#/components/responses/Error400'
+        '404':
+          $ref: '#/components/responses/Error404'
+        '409':
+          $ref: '#/components/responses/Error409'
+  /api/v1/settings:
+    get:
+      operationId: getPublicSiteSettings
+      tags:
+        - 站点设置
+      summary: 读取访客站点设置
+      description: 返回展示参数。当前库初始化了站名、简介、时区、每页条数。
+      security: []
+      responses:
+        '200':
+          $ref: '#/components/responses/OkPublicSiteSettings'
+  /api/v1/admin/settings:
+    get:
+      operationId: getAdminSiteSettings
+      tags:
+        - 站点设置
+      summary: 读取后台站点设置
+      description: 返回当前已存储的四个展示项及新文件默认存储方式。
+      security:
+        - adminSession: []
+      responses:
+        '200':
+          $ref: '#/components/responses/OkAdminSiteSettings'
+        '401':
+          $ref: '#/components/responses/Error401'
+        '403':
+          $ref: '#/components/responses/Error403'
+  /api/v1/admin/settings/storage-providers:
+    get:
+      operationId: getEnabledStorageProviders
+      tags:
+        - 站点设置
+      summary: 列出可选上传存储方式
+      description: 下拉菜单使用代码作为提交值、中文名作为标签。当前部署启用 LOCAL。
+      security:
+        - adminSession: []
+      responses:
+        '200':
+          $ref: '#/components/responses/OkEnabledMediaStores'
+        '401':
+          $ref: '#/components/responses/Error401'
+        '403':
+          $ref: '#/components/responses/Error403'
+  /api/v1/admin/settings/{key}:
+    put:
+      operationId: updateAdminSiteSetting
+      tags:
+        - 站点设置
+      summary: 更新单项站点配置
+      description: 将 value 作为原生 JSON 类型提交，成功返回完整后台设置。site_name 须有非空白内容，site_description 允许空文本，site_timezone 须为有效时区名；page_size 须为 1–100
+        的整数；media_default_storage 须为已启用的代码。未知键及非法值返回 400 / 0002。
+      security:
+        - adminSession: []
+      parameters:
+        - name: key
+          in: path
+          required: true
+          schema:
+            type: string
+            enum:
+              - site_name
+              - site_description
+              - site_timezone
+              - page_size
+              - media_default_storage
+        - $ref: '#/components/parameters/WriteHeader'
+      responses:
+        '200':
+          $ref: '#/components/responses/OkAdminSiteSettings'
+        '400':
+          $ref: '#/components/responses/Error400'
+        '401':
+          $ref: '#/components/responses/Error401'
+        '403':
+          $ref: '#/components/responses/Error403'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SiteSettingUpdate'
+            examples:
+              pageSize:
+                summary: 用于 page_size
+                value:
+                  value: 12
+              zone:
+                summary: 用于 site_timezone
+                value:
+                  value: Asia/Shanghai
+              store:
+                summary: 用于 media_default_storage
+                value:
+                  value: LOCAL
+  /api/v1/articles:
+    get:
+      tags:
+        - 文章
+      operationId: listPublicArticles
+      summary: 分页查看公开文章
+      description: 只显示已发布、公开且未回收的内容。按首次发布时间和 ID 倒序，同一请求的筛选条件共同生效。
+      parameters:
+        - name: type
+          in: query
+          schema:
+            type: string
+            description: 技术、生活、日记、独立页面。
+            enum:
+              - TECH
+              - LIFE
+              - DIARY
+              - PAGE
+          description: 省略时只返回 TECH、LIFE、DIARY；显式 PAGE 可列出独立页面。
+        - name: categoryId
+          in: query
+          schema:
+            type: integer
+            format: int64
+            minimum: 1
+            description: 分类 ID。
+          description: 按分类 ID 过滤。
+        - name: tag
+          in: query
+          schema:
+            type: string
+          description: 精确匹配一个标签文字。
+        - name: keyword
+          in: query
+          schema:
+            type: string
+          description: 在标题、摘要和正文中查询字面子串。
+        - $ref: '#/components/parameters/Page'
+        - $ref: '#/components/parameters/Size'
+      responses:
+        '200':
+          $ref: '#/components/responses/OkPagePublicArticleSummary'
+        '400':
+          $ref: '#/components/responses/Error400'
+  /api/v1/articles/{slug}:
+    get:
+      tags:
+        - 文章
+      operationId: getPublicArticle
+      summary: 按 slug 获取文章正文
+      description: slug 最长 160。私密、草稿、下线、回收和不存在返回同一 404，非法 slug 返回 400。关于我页面读取 /api/v1/articles/about。
+      parameters:
+        - $ref: '#/components/parameters/Slug'
+      responses:
+        '200':
+          $ref: '#/components/responses/OkPublicArticleDetail'
+        '400':
+          $ref: '#/components/responses/Error400'
+        '404':
+          $ref: '#/components/responses/Error404'
+  /api/v1/admin/articles:
+    get:
+      tags:
+        - 文章
+      operationId: listAdminArticles
+      summary: 分页查看本人文章
+      security:
+        - adminSession: []
+      description: 默认只列出未回收的记录。按更新时间和 ID 倒序，列表项包含正文和当前版本。
+      parameters:
+        - $ref: '#/components/parameters/InTrash'
+        - $ref: '#/components/parameters/Page'
+        - $ref: '#/components/parameters/Size'
+      responses:
+        '200':
+          $ref: '#/components/responses/OkPageManagedArticle'
+        '400':
+          $ref: '#/components/responses/Error400'
+        '401':
+          $ref: '#/components/responses/Error401'
+        '403':
+          $ref: '#/components/responses/Error403'
+    post:
+      tags:
+        - 文章
+      operationId: createArticleDraft
+      summary: 新建文章草稿
+      security:
+        - adminSession: []
+      parameters:
+        - $ref: '#/components/parameters/WriteHeader'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ArticleDraftInput'
+            example:
+              articleType: TECH
+              title: 我的第一篇文章
+              bodyMarkdown: '## 开始写作'
+              tags:
+                - Java
+              visibility: PRIVATE
+      responses:
+        '200':
+          $ref: '#/components/responses/OkManagedArticle'
+        '400':
+          $ref: '#/components/responses/Error400'
+        '401':
+          $ref: '#/components/responses/Error401'
+        '403':
+          $ref: '#/components/responses/Error403'
+        '409':
+          $ref: '#/components/responses/Error409'
+  /api/v1/admin/articles/{id}:
+    get:
+      tags:
+        - 文章
+      operationId: getAdminArticle
+      summary: 按 ID 读取自己的文章
+      security:
+        - adminSession: []
+      description: 也可读取自己回收站中的文章。
+      parameters:
+        - $ref: '#/components/parameters/Id'
+      responses:
+        '200':
+          $ref: '#/components/responses/OkManagedArticle'
+        '400':
+          $ref: '#/components/responses/Error400'
+        '401':
+          $ref: '#/components/responses/Error401'
+        '403':
+          $ref: '#/components/responses/Error403'
+        '404':
+          $ref: '#/components/responses/Error404'
+    put:
+      tags:
+        - 文章
+      operationId: saveAdminArticle
+      summary: 明确提交文章的完整编辑内容
+      security:
+        - adminSession: []
+      parameters:
+        - $ref: '#/components/parameters/Id'
+        - $ref: '#/components/parameters/WriteHeader'
+      description: 适用于未回收的记录，包括已发布和下线内容。请保留未修改字段。若已发布且改为公开，将按公开展示的条件检查媒体。
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ArticleSaveInput'
+            example:
+              slug: first-entry
+              articleType: TECH
+              title: 我的第一篇文章
+              summary: null
+              bodyMarkdown: '## 开始写作'
+              categoryId: null
+              coverMediaId: null
+              tags:
+                - Java
+              visibility: PRIVATE
+              contentDate: null
+              featuredRank: null
+              version: 0
+      responses:
+        '200':
+          $ref: '#/components/responses/OkManagedArticle'
+        '400':
+          $ref: '#/components/responses/Error400'
+        '401':
+          $ref: '#/components/responses/Error401'
+        '403':
+          $ref: '#/components/responses/Error403'
+        '404':
+          $ref: '#/components/responses/Error404'
+        '409':
+          $ref: '#/components/responses/Error409'
+  /api/v1/admin/articles/{id}/autosave:
+    put:
+      tags:
+        - 文章
+      operationId: autosaveArticleDraft
+      summary: 自动保存文章草稿
+      security:
+        - adminSession: []
+      parameters:
+        - $ref: '#/components/parameters/Id'
+        - $ref: '#/components/parameters/WriteHeader'
+      description: 仅适用于未回收的 DRAFT。传完整编辑内容及版本，成功后采用响应的新版本；建议将同一编辑器的写请求串行化。
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ArticleSaveInput'
+            example:
+              slug: first-entry
+              articleType: TECH
+              title: 我的第一篇文章
+              summary: null
+              bodyMarkdown: '## 开始写作'
+              categoryId: null
+              coverMediaId: null
+              tags:
+                - Java
+              visibility: PRIVATE
+              contentDate: null
+              featuredRank: null
+              version: 0
+      responses:
+        '200':
+          $ref: '#/components/responses/OkManagedArticle'
+        '400':
+          $ref: '#/components/responses/Error400'
+        '401':
+          $ref: '#/components/responses/Error401'
+        '403':
+          $ref: '#/components/responses/Error403'
+        '404':
+          $ref: '#/components/responses/Error404'
+        '409':
+          $ref: '#/components/responses/Error409'
+  /api/v1/admin/articles/{id}/{action}:
+    post:
+      tags:
+        - 文章
+      operationId: transitionAdminArticle
+      summary: 发布、下线、回收或恢复已保存版本
+      security:
+        - adminSession: []
+      parameters:
+        - $ref: '#/components/parameters/Id'
+        - in: path
+          name: action
+          required: true
+          schema:
+            type: string
+            description: 小写动作名。
+            enum:
+              - publish
+              - offline
+              - trash
+              - restore
+        - $ref: '#/components/parameters/WriteHeader'
+      description: publish 从 DRAFT 或 OFFLINE 定稿；offline 从 PUBLISHED 下线；trash 对未回收记录生效；restore 解除回收标记，恢复原状态并复核媒体，若原状态为已发布也复核发布条件。先保存编辑内容，再提交动作。
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ArticleVersionInput'
+            example:
+              version: 0
+      responses:
+        '200':
+          $ref: '#/components/responses/OkManagedArticle'
+        '400':
+          $ref: '#/components/responses/Error400'
+        '401':
+          $ref: '#/components/responses/Error401'
+        '403':
+          $ref: '#/components/responses/Error403'
+        '404':
+          $ref: '#/components/responses/Error404'
+        '409':
+          $ref: '#/components/responses/Error409'
+  /api/v1/categories:
+    get:
+      tags:
+        - 分类
+      operationId: listPublicCategories
+      summary: 列出有公开分区文章的分类
+      description: 直接返回数组，按 sortOrder、id 升序。统计范围为已公开、已发布、未回收的非 PAGE 文章。
+      responses:
+        '200':
+          $ref: '#/components/responses/OkListArticleCategory'
+  /api/v1/admin/categories:
+    get:
+      tags:
+        - 分类
+      operationId: listAdminCategories
+      summary: 列出所有共享分类
+      security:
+        - adminSession: []
+      description: 包含尚未被公开文章使用的分类。
+      responses:
+        '200':
+          $ref: '#/components/responses/OkListArticleCategory'
+        '401':
+          $ref: '#/components/responses/Error401'
+        '403':
+          $ref: '#/components/responses/Error403'
+    post:
+      tags:
+        - 分类
+      operationId: createCategory
+      summary: 新建共享分类
+      security:
+        - adminSession: []
+      description: 名称和 slug 分别唯一；重复返回 409。
+      parameters:
+        - $ref: '#/components/parameters/WriteHeader'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ArticleCategoryInput'
+            example:
+              name: 开发笔记
+              slug: dev-notes
+              sortOrder: 10
+      responses:
+        '200':
+          $ref: '#/components/responses/OkArticleCategory'
+        '400':
+          $ref: '#/components/responses/Error400'
+        '401':
+          $ref: '#/components/responses/Error401'
+        '403':
+          $ref: '#/components/responses/Error403'
+        '409':
+          $ref: '#/components/responses/Error409'
+  /api/v1/admin/categories/{id}:
+    put:
+      tags:
+        - 分类
+      operationId: updateCategory
+      summary: 修改共享分类
+      security:
+        - adminSession: []
+      parameters:
+        - $ref: '#/components/parameters/Id'
+        - $ref: '#/components/parameters/WriteHeader'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ArticleCategoryInput'
+            example:
+              name: 开发笔记
+              slug: dev-notes
+              sortOrder: 10
+      responses:
+        '200':
+          $ref: '#/components/responses/OkArticleCategory'
+        '400':
+          $ref: '#/components/responses/Error400'
+        '401':
+          $ref: '#/components/responses/Error401'
+        '403':
+          $ref: '#/components/responses/Error403'
+        '404':
+          $ref: '#/components/responses/Error404'
+        '409':
+          $ref: '#/components/responses/Error409'
+    delete:
+      tags:
+        - 分类
+      operationId: deleteCategory
+      summary: 删除共享分类
+      security:
+        - adminSession: []
+      parameters:
+        - $ref: '#/components/parameters/Id'
+        - $ref: '#/components/parameters/WriteHeader'
+      description: 成功时 data 为 null。任何文章（含私密及回收站）还在使用时返回 409，请先改分类。
+      responses:
+        '200':
+          $ref: '#/components/responses/OkVoid'
+        '400':
+          $ref: '#/components/responses/Error400'
+        '401':
+          $ref: '#/components/responses/Error401'
+        '403':
+          $ref: '#/components/responses/Error403'
+        '404':
+          $ref: '#/components/responses/Error404'
+        '409':
+          $ref: '#/components/responses/Error409'
+  /api/v1/projects:
+    get:
+      operationId: listPublicProjects
+      tags:
+        - 作品
+      summary: 访客分页查看作品
+      description: 已发布且未回收的作品向访客展示。 按 sortOrder 升序、id 降序。
+      parameters:
+        - name: developmentStage
+          in: query
+          description: 精确匹配开发阶段，展示页可用枚举生成选项。
+          schema:
+            type: string
+            enum:
+              - DEVELOPING
+              - COMPLETED
+              - MAINTAINING
+              - ARCHIVED
+        - name: tech
+          in: query
+          description: 一个完整的技术栈名称，前后空白会去除。
+          schema:
+            type: string
+          example: Java
+        - $ref: '#/components/parameters/Page'
+        - $ref: '#/components/parameters/Size'
+      responses:
+        '200':
+          $ref: '#/components/responses/OkPageProjectPublic'
+        '400':
+          $ref: '#/components/responses/Error400'
+  /api/v1/projects/{slug}:
+    get:
+      operationId: getPublicProject
+      tags:
+        - 作品
+      summary: 按 slug 读取公开作品
+      description: 已发布且未回收的作品向访客展示。 有效 slug 不可见或不存在时返回 404。
+      parameters:
+        - $ref: '#/components/parameters/Slug'
+      responses:
+        '200':
+          $ref: '#/components/responses/OkProjectPublic'
+        '400':
+          $ref: '#/components/responses/Error400'
+        '404':
+          $ref: '#/components/responses/Error404'
+  /api/v1/admin/projects:
+    get:
+      operationId: listOwnedProjects
+      tags:
+        - 作品
+      summary: 管理端分页查看作品
+      description: inTrash=false 只读未回收记录；true 只读回收站。按 updatedAt、id 降序。
+      parameters:
+        - $ref: '#/components/parameters/InTrash'
+        - $ref: '#/components/parameters/Page'
+        - $ref: '#/components/parameters/Size'
+      security:
+        - adminSession: []
+      responses:
+        '200':
+          $ref: '#/components/responses/OkPageProjectAdmin'
+        '400':
+          $ref: '#/components/responses/Error400'
+        '401':
+          $ref: '#/components/responses/Error401'
+        '403':
+          $ref: '#/components/responses/Error403'
+    post:
+      operationId: createProjectDraft
+      tags:
+        - 作品
+      summary: 新建作品草稿
+      description: 初始 status=DRAFT、version=0。发布前须满足本条内容的必填项。草稿中的媒体须归当前站主所有且就绪，公开展示还须引用公开媒体且对应存储已启用。
+      parameters:
+        - $ref: '#/components/parameters/WriteHeader'
+      security:
+        - adminSession: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ProjectCreate'
+            example:
+              name: 个人网站
+              slug: personal-site
+              summary: 我的个人网站
+              techStack:
+                - Java
+                - MySQL
+              developmentStage: DEVELOPING
+      responses:
+        '200':
+          $ref: '#/components/responses/OkProjectAdmin'
+        '400':
+          $ref: '#/components/responses/Error400'
+        '401':
+          $ref: '#/components/responses/Error401'
+        '403':
+          $ref: '#/components/responses/Error403'
+        '409':
+          $ref: '#/components/responses/Error409'
+  /api/v1/admin/projects/{id}:
+    get:
+      operationId: getOwnedProject
+      tags:
+        - 作品
+      summary: 按 ID 读取本人的作品
+      description: 可以读取回收站中的记录。
+      parameters:
+        - $ref: '#/components/parameters/Id'
+      security:
+        - adminSession: []
+      responses:
+        '200':
+          $ref: '#/components/responses/OkProjectAdmin'
+        '400':
+          $ref: '#/components/responses/Error400'
+        '401':
+          $ref: '#/components/responses/Error401'
+        '403':
+          $ref: '#/components/responses/Error403'
+        '404':
+          $ref: '#/components/responses/Error404'
+    put:
+      operationId: updateProject
+      tags:
+        - 作品
+      summary: 完整保存作品
+      description: 提交完整编辑字段与当前 version。已发布内容保存后即时生效，回收站须先恢复。发布前须满足本条内容的必填项。草稿中的媒体须归当前站主所有且就绪，公开展示还须引用公开媒体且对应存储已启用。
+      parameters:
+        - $ref: '#/components/parameters/Id'
+        - $ref: '#/components/parameters/WriteHeader'
+      security:
+        - adminSession: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ProjectUpdate'
+            example:
+              name: 个人网站
+              slug: personal-site
+              summary: 我的个人网站
+              techStack:
+                - Java
+                - MySQL
+              developmentStage: DEVELOPING
+              bodyMarkdown: '## 项目介绍'
+              coverMediaId: null
+              repositoryUrl: null
+              demoUrl: null
+              featuredRank: null
+              sortOrder: 0
+              version: 0
+      responses:
+        '200':
+          $ref: '#/components/responses/OkProjectAdmin'
+        '400':
+          $ref: '#/components/responses/Error400'
+        '401':
+          $ref: '#/components/responses/Error401'
+        '403':
+          $ref: '#/components/responses/Error403'
+        '404':
+          $ref: '#/components/responses/Error404'
+        '409':
+          $ref: '#/components/responses/Error409'
+  /api/v1/admin/projects/{id}/{action}:
+    post:
+      operationId: transitionProject
+      tags:
+        - 作品
+      summary: 发布、下线、回收或恢复作品
+      description: publish 允许从草稿或下线状态发起；offline 需要已发布；trash 保留原状态；restore 恢复到原状态并复核引用和必填项。每次成功返回递增后的 version。
+      parameters:
+        - $ref: '#/components/parameters/Id'
+        - name: action
+          in: path
+          required: true
+          schema:
+            type: string
+            enum:
+              - publish
+              - offline
+              - trash
+              - restore
+        - $ref: '#/components/parameters/WriteHeader'
+      security:
+        - adminSession: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ShowcaseVersionRequest'
+            example:
+              version: 0
+      responses:
+        '200':
+          $ref: '#/components/responses/OkProjectAdmin'
+        '400':
+          $ref: '#/components/responses/Error400'
+        '401':
+          $ref: '#/components/responses/Error401'
+        '403':
+          $ref: '#/components/responses/Error403'
+        '404':
+          $ref: '#/components/responses/Error404'
+        '409':
+          $ref: '#/components/responses/Error409'
+  /api/v1/tools:
+    get:
+      operationId: listPublicTools
+      tags:
+        - 工具
+      summary: 访客分页查看工具
+      description: 仅展示已发布、PUBLIC 且未回收的工具。 按 sortOrder 升序、id 降序。
+      parameters:
+        - $ref: '#/components/parameters/Page'
+        - $ref: '#/components/parameters/Size'
+      responses:
+        '200':
+          $ref: '#/components/responses/OkPageToolPublic'
+        '400':
+          $ref: '#/components/responses/Error400'
+  /api/v1/tools/{slug}:
+    get:
+      operationId: getPublicTool
+      tags:
+        - 工具
+      summary: 按 slug 读取公开工具
+      description: 仅展示已发布、PUBLIC 且未回收的工具。 有效 slug 不可见或不存在时返回 404。
+      parameters:
+        - $ref: '#/components/parameters/Slug'
+      responses:
+        '200':
+          $ref: '#/components/responses/OkToolPublic'
+        '400':
+          $ref: '#/components/responses/Error400'
+        '404':
+          $ref: '#/components/responses/Error404'
+  /api/v1/admin/tools:
+    get:
+      operationId: listOwnedTools
+      tags:
+        - 工具
+      summary: 管理端分页查看工具
+      description: inTrash=false 只读未回收记录；true 只读回收站。按 updatedAt、id 降序。
+      parameters:
+        - $ref: '#/components/parameters/InTrash'
+        - $ref: '#/components/parameters/Page'
+        - $ref: '#/components/parameters/Size'
+      security:
+        - adminSession: []
+      responses:
+        '200':
+          $ref: '#/components/responses/OkPageToolAdmin'
+        '400':
+          $ref: '#/components/responses/Error400'
+        '401':
+          $ref: '#/components/responses/Error401'
+        '403':
+          $ref: '#/components/responses/Error403'
+    post:
+      operationId: createToolDraft
+      tags:
+        - 工具
+      summary: 新建工具草稿
+      description: 初始 status=DRAFT、version=0。发布前须满足本条内容的必填项。草稿中的媒体须归当前站主所有且就绪，公开展示还须引用公开媒体且对应存储已启用。
+      parameters:
+        - $ref: '#/components/parameters/WriteHeader'
+      security:
+        - adminSession: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ToolCreate'
+            example:
+              name: 时间转换
+              slug: time-converter
+              entryUrl: /tools/time-converter
+              visibility: PRIVATE
+      responses:
+        '200':
+          $ref: '#/components/responses/OkToolAdmin'
+        '400':
+          $ref: '#/components/responses/Error400'
+        '401':
+          $ref: '#/components/responses/Error401'
+        '403':
+          $ref: '#/components/responses/Error403'
+        '409':
+          $ref: '#/components/responses/Error409'
+  /api/v1/admin/tools/{id}:
+    get:
+      operationId: getOwnedTool
+      tags:
+        - 工具
+      summary: 按 ID 读取本人的工具
+      description: 可以读取回收站中的记录。
+      parameters:
+        - $ref: '#/components/parameters/Id'
+      security:
+        - adminSession: []
+      responses:
+        '200':
+          $ref: '#/components/responses/OkToolAdmin'
+        '400':
+          $ref: '#/components/responses/Error400'
+        '401':
+          $ref: '#/components/responses/Error401'
+        '403':
+          $ref: '#/components/responses/Error403'
+        '404':
+          $ref: '#/components/responses/Error404'
+    put:
+      operationId: updateTool
+      tags:
+        - 工具
+      summary: 完整保存工具
+      description: 提交完整编辑字段与当前 version。已发布内容保存后即时生效，回收站须先恢复。发布前须满足本条内容的必填项。草稿中的媒体须归当前站主所有且就绪，公开展示还须引用公开媒体且对应存储已启用。
+      parameters:
+        - $ref: '#/components/parameters/Id'
+        - $ref: '#/components/parameters/WriteHeader'
+      security:
+        - adminSession: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ToolUpdate'
+            example:
+              name: 时间转换
+              slug: time-converter
+              entryUrl: /tools/time-converter
+              visibility: PUBLIC
+              description: 时间戳与日期互转。
+              iconMediaId: null
+              sortOrder: 0
+              version: 0
+      responses:
+        '200':
+          $ref: '#/components/responses/OkToolAdmin'
+        '400':
+          $ref: '#/components/responses/Error400'
+        '401':
+          $ref: '#/components/responses/Error401'
+        '403':
+          $ref: '#/components/responses/Error403'
+        '404':
+          $ref: '#/components/responses/Error404'
+        '409':
+          $ref: '#/components/responses/Error409'
+  /api/v1/admin/tools/{id}/{action}:
+    post:
+      operationId: transitionTool
+      tags:
+        - 工具
+      summary: 发布、下线、回收或恢复工具
+      description: publish 允许从草稿或下线状态发起；offline 需要已发布；trash 保留原状态；restore 恢复到原状态并复核引用和必填项。每次成功返回递增后的 version。
+      parameters:
+        - $ref: '#/components/parameters/Id'
+        - name: action
+          in: path
+          required: true
+          schema:
+            type: string
+            enum:
+              - publish
+              - offline
+              - trash
+              - restore
+        - $ref: '#/components/parameters/WriteHeader'
+      security:
+        - adminSession: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ShowcaseVersionRequest'
+            example:
+              version: 0
+      responses:
+        '200':
+          $ref: '#/components/responses/OkToolAdmin'
+        '400':
+          $ref: '#/components/responses/Error400'
+        '401':
+          $ref: '#/components/responses/Error401'
+        '403':
+          $ref: '#/components/responses/Error403'
+        '404':
+          $ref: '#/components/responses/Error404'
+        '409':
+          $ref: '#/components/responses/Error409'
+components:
+  securitySchemes:
+    adminSession:
+      type: apiKey
+      in: cookie
+      name: JSESSIONID
+      description: 登录后由浏览器自动携带。
+  parameters:
+    Page:
+      name: page
+      in: query
+      description: 页码，从 1 开始。
+      schema:
+        type: integer
+        minimum: 1
+        default: 1
+    Size:
+      name: size
+      in: query
+      description: 每页条数；公开页面若使用站点 page_size，需显式传入。
+      schema:
+        type: integer
+        minimum: 1
+        maximum: 100
+        default: 20
+    InTrash:
+      name: inTrash
+      in: query
+      description: false 查询正常记录，true 只查询回收站。
+      schema:
+        type: boolean
+        default: false
+    Id:
+      name: id
+      in: path
+      description: 服务器返回的记录 ID。
+      schema:
+        type: integer
+        format: int64
+      required: true
+    Slug:
+      name: slug
+      in: path
+      description: 公开详情使用的网址标识。
+      schema:
+        type: string
+        maxLength: 160
+        pattern: ^[a-z0-9]+(?:-[a-z0-9]+)*$
+      required: true
+    WriteHeader:
+      name: X-Blog-Request
+      in: header
+      description: 同源管理端写请求标记，包括登录、退出和上传。
+      schema:
+        type: string
+        enum:
+          - '1'
+        example: '1'
+      required: true
+  responses:
+    Error400:
+      description: 请求参数无效。请求绑定错误也可能由 Spring 返回包含 status 等字段的错误对象。
+      content:
+        application/json:
+          schema:
+            oneOf:
+              - type: object
+                required:
+                  - code
+                  - info
+                  - data
+                properties:
+                  code:
+                    type: string
+                    enum:
+                      - '0002'
+                  info:
+                    type: string
+                  data:
+                    type: object
+                    nullable: true
+                    enum:
+                      - null
+              - type: object
+                required:
+                  - status
+                properties:
+                  status:
+                    type: integer
+                    enum:
+                      - 400
+          example:
+            code: '0002'
+            info: 请求数据格式不正确
+            data: null
+    Error401:
+      description: 会话失效、未登录或登录凭据无效
+      content:
+        application/json:
+          schema:
+            type: object
+            required:
+              - code
+              - info
+              - data
+            properties:
+              code:
+                type: string
+                enum:
+                  - '0401'
+              info:
+                type: string
+              data:
+                type: object
+                nullable: true
+                enum:
+                  - null
+          example:
+            code: '0401'
+            info: 请先登录
+            data: null
+    Error403:
+      description: 来源或管理端写请求标记不符合要求
+      content:
+        application/json:
+          schema:
+            type: object
+            required:
+              - code
+              - info
+              - data
+            properties:
+              code:
+                type: string
+                enum:
+                  - '0403'
+              info:
+                type: string
+              data:
+                type: object
+                nullable: true
+                enum:
+                  - null
+          example:
+            code: '0403'
+            info: 请从同源管理页面发起请求
+            data: null
+    Error404:
+      description: 资源不存在或当前访问者不可见
+      content:
+        application/json:
+          schema:
+            type: object
+            required:
+              - code
+              - info
+              - data
+            properties:
+              code:
+                type: string
+                enum:
+                  - '0404'
+              info:
+                type: string
+              data:
+                type: object
+                nullable: true
+                enum:
+                  - null
+          example:
+            code: '0404'
+            info: 内容不存在
+            data: null
+    Error409:
+      description: 版本、状态、唯一性、存储配置或引用冲突
+      content:
+        application/json:
+          schema:
+            type: object
+            required:
+              - code
+              - info
+              - data
+            properties:
+              code:
+                type: string
+                enum:
+                  - 0409
+              info:
+                type: string
+              data:
+                type: object
+                nullable: true
+                enum:
+                  - null
+          example:
+            code: 0409
+            info: 记录的版本或展示状态已变化，请刷新后重试
+            data: null
+    Error413:
+      description: 上传文件超出限制
+      content:
+        application/json:
+          schema:
+            type: object
+            required:
+              - code
+              - info
+              - data
+            properties:
+              code:
+                type: string
+                enum:
+                  - '0413'
+              info:
+                type: string
+              data:
+                type: object
+                nullable: true
+                enum:
+                  - null
+          example:
+            code: '0413'
+            info: 单个文件最多 25 MB
+            data: null
+    OkLogin:
+      description: 操作成功
+      content:
+        application/json:
+          schema:
+            type: object
+            required:
+              - code
+              - info
+              - data
+            properties:
+              code:
+                type: string
+                enum:
+                  - '0000'
+              info:
+                type: string
+              data:
+                $ref: '#/components/schemas/AdminProfile'
+      headers:
+        Set-Cookie:
+          description: 浏览器保存 HttpOnly、SameSite=Strict 的会话 Cookie。
+          schema:
+            type: string
+    OkAdminProfile:
+      description: 操作成功
+      content:
+        application/json:
+          schema:
+            type: object
+            required:
+              - code
+              - info
+              - data
+            properties:
+              code:
+                type: string
+                enum:
+                  - '0000'
+              info:
+                type: string
+              data:
+                $ref: '#/components/schemas/AdminProfile'
+    OkLogout:
+      description: 操作成功
+      content:
+        application/json:
+          schema:
+            type: object
+            required:
+              - code
+              - info
+              - data
+            properties:
+              code:
+                type: string
+                enum:
+                  - '0000'
+              info:
+                type: string
+              data:
+                type: object
+                nullable: true
+                enum:
+                  - null
+          example:
+            code: '0000'
+            info: 已退出
+            data: null
+    OkMediaAsset:
+      description: 操作成功
+      content:
+        application/json:
+          schema:
+            type: object
+            required:
+              - code
+              - info
+              - data
+            properties:
+              code:
+                type: string
+                enum:
+                  - '0000'
+              info:
+                type: string
+              data:
+                $ref: '#/components/schemas/MediaAsset'
+    OkMediaAssetPage:
+      description: 操作成功
+      content:
+        application/json:
+          schema:
+            type: object
+            required:
+              - code
+              - info
+              - data
+            properties:
+              code:
+                type: string
+                enum:
+                  - '0000'
+              info:
+                type: string
+              data:
+                $ref: '#/components/schemas/MediaAssetPage'
+    OkVoid:
+      description: 操作成功
+      content:
+        application/json:
+          schema:
+            type: object
+            required:
+              - code
+              - info
+              - data
+            properties:
+              code:
+                type: string
+                enum:
+                  - '0000'
+              info:
+                type: string
+              data:
+                type: object
+                nullable: true
+                enum:
+                  - null
+          example:
+            code: '0000'
+            info: 成功
+            data: null
+    OkPublicSiteSettings:
+      description: 操作成功
+      content:
+        application/json:
+          schema:
+            type: object
+            required:
+              - code
+              - info
+              - data
+            properties:
+              code:
+                type: string
+                enum:
+                  - '0000'
+              info:
+                type: string
+              data:
+                $ref: '#/components/schemas/PublicSiteSettings'
+    OkAdminSiteSettings:
+      description: 操作成功
+      content:
+        application/json:
+          schema:
+            type: object
+            required:
+              - code
+              - info
+              - data
+            properties:
+              code:
+                type: string
+                enum:
+                  - '0000'
+              info:
+                type: string
+              data:
+                $ref: '#/components/schemas/AdminSiteSettings'
+    OkEnabledMediaStores:
+      description: 操作成功
+      content:
+        application/json:
+          schema:
+            type: object
+            required:
+              - code
+              - info
+              - data
+            properties:
+              code:
+                type: string
+                enum:
+                  - '0000'
+              info:
+                type: string
+              data:
+                $ref: '#/components/schemas/EnabledMediaStores'
+    OkPagePublicArticleSummary:
+      description: 操作成功
+      content:
+        application/json:
+          schema:
+            type: object
+            required:
+              - code
+              - info
+              - data
+            properties:
+              code:
+                type: string
+                enum:
+                  - '0000'
+              info:
+                type: string
+              data:
+                type: object
+                properties:
+                  items:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/PublicArticleSummary'
+                  total:
+                    type: integer
+                    format: int64
+                    minimum: 0
+                required:
+                  - items
+                  - total
+    OkPublicArticleDetail:
+      description: 操作成功
+      content:
+        application/json:
+          schema:
+            type: object
+            required:
+              - code
+              - info
+              - data
+            properties:
+              code:
+                type: string
+                enum:
+                  - '0000'
+              info:
+                type: string
+              data:
+                $ref: '#/components/schemas/PublicArticleDetail'
+    OkPageManagedArticle:
+      description: 操作成功
+      content:
+        application/json:
+          schema:
+            type: object
+            required:
+              - code
+              - info
+              - data
+            properties:
+              code:
+                type: string
+                enum:
+                  - '0000'
+              info:
+                type: string
+              data:
+                type: object
+                properties:
+                  items:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/ManagedArticle'
+                  total:
+                    type: integer
+                    format: int64
+                    minimum: 0
+                required:
+                  - items
+                  - total
+    OkManagedArticle:
+      description: 操作成功
+      content:
+        application/json:
+          schema:
+            type: object
+            required:
+              - code
+              - info
+              - data
+            properties:
+              code:
+                type: string
+                enum:
+                  - '0000'
+              info:
+                type: string
+              data:
+                $ref: '#/components/schemas/ManagedArticle'
+    OkListArticleCategory:
+      description: 操作成功
+      content:
+        application/json:
+          schema:
+            type: object
+            required:
+              - code
+              - info
+              - data
+            properties:
+              code:
+                type: string
+                enum:
+                  - '0000'
+              info:
+                type: string
+              data:
+                type: array
+                items:
+                  $ref: '#/components/schemas/ArticleCategory'
+    OkArticleCategory:
+      description: 操作成功
+      content:
+        application/json:
+          schema:
+            type: object
+            required:
+              - code
+              - info
+              - data
+            properties:
+              code:
+                type: string
+                enum:
+                  - '0000'
+              info:
+                type: string
+              data:
+                $ref: '#/components/schemas/ArticleCategory'
+    OkPageProjectPublic:
+      description: 操作成功
+      content:
+        application/json:
+          schema:
+            type: object
+            required:
+              - code
+              - info
+              - data
+            properties:
+              code:
+                type: string
+                enum:
+                  - '0000'
+              info:
+                type: string
+              data:
+                type: object
+                required:
+                  - items
+                  - total
+                properties:
+                  items:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/ProjectPublic'
+                  total:
+                    type: integer
+                    format: int64
+                    minimum: 0
+    OkProjectPublic:
+      description: 操作成功
+      content:
+        application/json:
+          schema:
+            type: object
+            required:
+              - code
+              - info
+              - data
+            properties:
+              code:
+                type: string
+                enum:
+                  - '0000'
+              info:
+                type: string
+              data:
+                $ref: '#/components/schemas/ProjectPublic'
+    OkPageProjectAdmin:
+      description: 操作成功
+      content:
+        application/json:
+          schema:
+            type: object
+            required:
+              - code
+              - info
+              - data
+            properties:
+              code:
+                type: string
+                enum:
+                  - '0000'
+              info:
+                type: string
+              data:
+                type: object
+                required:
+                  - items
+                  - total
+                properties:
+                  items:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/ProjectAdmin'
+                  total:
+                    type: integer
+                    format: int64
+                    minimum: 0
+    OkProjectAdmin:
+      description: 操作成功
+      content:
+        application/json:
+          schema:
+            type: object
+            required:
+              - code
+              - info
+              - data
+            properties:
+              code:
+                type: string
+                enum:
+                  - '0000'
+              info:
+                type: string
+              data:
+                $ref: '#/components/schemas/ProjectAdmin'
+    OkPageToolPublic:
+      description: 操作成功
+      content:
+        application/json:
+          schema:
+            type: object
+            required:
+              - code
+              - info
+              - data
+            properties:
+              code:
+                type: string
+                enum:
+                  - '0000'
+              info:
+                type: string
+              data:
+                type: object
+                required:
+                  - items
+                  - total
+                properties:
+                  items:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/ToolPublic'
+                  total:
+                    type: integer
+                    format: int64
+                    minimum: 0
+    OkToolPublic:
+      description: 操作成功
+      content:
+        application/json:
+          schema:
+            type: object
+            required:
+              - code
+              - info
+              - data
+            properties:
+              code:
+                type: string
+                enum:
+                  - '0000'
+              info:
+                type: string
+              data:
+                $ref: '#/components/schemas/ToolPublic'
+    OkPageToolAdmin:
+      description: 操作成功
+      content:
+        application/json:
+          schema:
+            type: object
+            required:
+              - code
+              - info
+              - data
+            properties:
+              code:
+                type: string
+                enum:
+                  - '0000'
+              info:
+                type: string
+              data:
+                type: object
+                required:
+                  - items
+                  - total
+                properties:
+                  items:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/ToolAdmin'
+                  total:
+                    type: integer
+                    format: int64
+                    minimum: 0
+    OkToolAdmin:
+      description: 操作成功
+      content:
+        application/json:
+          schema:
+            type: object
+            required:
+              - code
+              - info
+              - data
+            properties:
+              code:
+                type: string
+                enum:
+                  - '0000'
+              info:
+                type: string
+              data:
+                $ref: '#/components/schemas/ToolAdmin'
+  schemas:
+    AdminLoginRequest:
+      type: object
+      required:
+        - username
+        - password
+      properties:
+        username:
+          type: string
+          description: 去除首尾空白并转为小写后校验，长度 1–50。
+          example: site-owner
+        password:
+          type: string
+          description: 原样提交，须有非空白字符，UTF-8 长度最多 72 字节。
+          format: password
+          writeOnly: true
+    AdminProfile:
+      type: object
+      required:
+        - id
+        - username
+        - nickname
+      properties:
+        id:
+          type: integer
+          format: int64
+        username:
+          type: string
+          description: 管理员登录名
+        nickname:
+          type: string
+          description: 显示名，可能为空字符串
+    MediaAsset:
+      type: object
+      required:
+        - id
+        - name
+        - mime
+        - size
+        - visibility
+        - status
+      properties:
+        id:
+          type: integer
+          format: int64
+        name:
+          type: string
+          description: 上传时的原始文件名
+          example: 封面.png
+        mime:
+          type: string
+          description: 服务端识别的 MIME 类型
+          example: image/png
+        size:
+          type: integer
+          format: int64
+          minimum: 0
+          description: 字节数
+          example: 2048
+        visibility:
+          type: string
+          enum:
+            - PRIVATE
+            - PUBLIC
+        status:
+          type: string
+          enum:
+            - UPLOADING
+            - READY
+            - DELETING
+    MediaAssetPage:
+      type: object
+      required:
+        - items
+        - total
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/MediaAsset'
+        total:
+          type: integer
+          format: int64
+          minimum: 0
+    MediaVisibilityUpdate:
+      type: object
+      required:
+        - visibility
+      properties:
+        visibility:
+          type: string
+          enum:
+            - PRIVATE
+            - PUBLIC
+    PublicSiteSettings:
+      type: object
+      properties:
+        site_name:
+          type: string
+          description: 网站名称，去除首尾空白后须有内容。
+          minLength: 1
+          example: 我的个人网站
+        site_description:
+          type: string
+          description: 网站简介，允许空字符串。
+          example: 记录技术、生活与思考
+        site_timezone:
+          type: string
+          description: 有效的 Java ZoneId 时区标识。
+          example: Asia/Shanghai
+        page_size:
+          type: integer
+          minimum: 1
+          maximum: 100
+          example: 10
+          description: 原生 JSON 整数；站点分页展示偏好。列表请求需要相应条数时显式传 size。
+    AdminSiteSettings:
+      type: object
+      properties:
+        site_name:
+          type: string
+          description: 网站名称，去除首尾空白后须有内容。
+          minLength: 1
+          example: 我的个人网站
+        site_description:
+          type: string
+          description: 网站简介，允许空字符串。
+          example: 记录技术、生活与思考
+        site_timezone:
+          type: string
+          description: 有效的 Java ZoneId 时区标识。
+          example: Asia/Shanghai
+        page_size:
+          type: integer
+          minimum: 1
+          maximum: 100
+          example: 10
+          description: 原生 JSON 整数；站点分页展示偏好。列表请求需要相应条数时显式传 size。
+        media_default_storage:
+          type: string
+          description: 新上传文件使用的存储代码，写入时须与可用存储目录中的键匹配。
+          example: LOCAL
+    EnabledMediaStores:
+      type: object
+      description: 本次部署已启用的存储方式，键为配置代码，值为中文展示名。
+      additionalProperties:
+        type: string
+      example:
+        LOCAL: 本地存储
+    SiteSettingUpdate:
+      type: object
+      required:
+        - value
+      properties:
+        value:
+          oneOf:
+            - type: string
+            - type: integer
+              minimum: 1
+              maximum: 100
+          description: page_size 提交 1–100 的 JSON 整数；其他四项提交字符串，各键要求见说明。
+    ArticleDraftInput:
+      type: object
+      description: 均可省略，可直接提交 {} 创建草稿，版本初始为 0。
+      properties:
+        slug:
+          type: string
+          description: 可省略或留空，服务端生成 draft-<UUID>。指定非空地址时须符合文章 slug 格式。
+          maxLength: 160
+          nullable: true
+        articleType:
+          type: string
+          description: 技术、生活、日记、独立页面。
+          enum:
+            - TECH
+            - LIFE
+            - DIARY
+            - PAGE
+            - null
+          nullable: true
+          default: TECH
+        title:
+          type: string
+          description: 发布、恢复已发布文章或修改已发布文章时，标题须含非空白字符。
+          maxLength: 200
+          nullable: true
+        summary:
+          type: string
+          description: 摘要。
+          maxLength: 500
+          nullable: true
+        bodyMarkdown:
+          type: string
+          description: Markdown 原文。可用 /media/{id} 引用媒体。
+          nullable: true
+        categoryId:
+          type: integer
+          format: int64
+          minimum: 1
+          description: 分类 ID；为空表示未分类。
+          nullable: true
+        coverMediaId:
+          type: integer
+          format: int64
+          minimum: 1
+          description: 封面媒体 ID。
+          nullable: true
+        tags:
+          type: array
+          items:
+            type: string
+            nullable: true
+          description: 标签文字数组；保存时去除首尾空白、空项和重复项，保留首次出现顺序。
+          nullable: true
+        visibility:
+          type: string
+          description: 面向访客还需要发布且未回收。
+          enum:
+            - PRIVATE
+            - PUBLIC
+            - null
+          nullable: true
+          default: PRIVATE
+        contentDate:
+          type: string
+          description: 内容所属日期，如 2026-11-25。
+          format: date
+          nullable: true
+        featuredRank:
+          type: integer
+          format: int32
+          minimum: 0
+          description: 精选排名，数字越小越靠前。
+          nullable: true
+    ArticleSaveInput:
+      type: object
+      description: 完整替换可编辑字段；提交已发布文章时标题也必须非空白。
+      properties:
+        slug:
+          type: string
+          description: 小写英文字母、数字及分隔词段的单个短横线。
+          maxLength: 160
+          pattern: ^[a-z0-9]+(?:-[a-z0-9]+)*$
+        articleType:
+          type: string
+          description: 技术、生活、日记、独立页面。
+          enum:
+            - TECH
+            - LIFE
+            - DIARY
+            - PAGE
+        title:
+          type: string
+          description: 发布、恢复已发布文章或修改已发布文章时，标题须含非空白字符。
+          maxLength: 200
+          nullable: true
+        summary:
+          type: string
+          description: 摘要。
+          maxLength: 500
+          nullable: true
+        bodyMarkdown:
+          type: string
+          description: Markdown 原文。可用 /media/{id} 引用媒体。
+          nullable: true
+        categoryId:
+          type: integer
+          format: int64
+          minimum: 1
+          description: 分类 ID；为空表示未分类。
+          nullable: true
+        coverMediaId:
+          type: integer
+          format: int64
+          minimum: 1
+          description: 封面媒体 ID。
+          nullable: true
+        tags:
+          type: array
+          items:
+            type: string
+            nullable: true
+          description: 标签文字数组；保存时去除首尾空白、空项和重复项，保留首次出现顺序。
+          nullable: true
+        visibility:
+          type: string
+          description: 面向访客还需要发布且未回收。
+          enum:
+            - PRIVATE
+            - PUBLIC
+        contentDate:
+          type: string
+          description: 内容所属日期，如 2026-11-25。
+          format: date
+          nullable: true
+        featuredRank:
+          type: integer
+          format: int32
+          minimum: 0
+          description: 精选排名，数字越小越靠前。
+          nullable: true
+        version:
+          type: integer
+          format: int32
+          minimum: 0
+          description: 使用最近一次读取或成功写入返回的版本。
+      required:
+        - slug
+        - articleType
+        - visibility
+        - version
+    ArticleVersionInput:
+      type: object
+      properties:
+        version:
+          type: integer
+          format: int32
+          minimum: 0
+          description: 使用最近一次读取或成功写入返回的版本。
+      required:
+        - version
+    ManagedArticle:
+      type: object
+      properties:
+        id:
+          type: integer
+          format: int64
+          minimum: 1
+          description: 资源 ID。
+        slug:
+          type: string
+          description: 小写英文字母、数字及分隔词段的单个短横线。
+          maxLength: 160
+          pattern: ^[a-z0-9]+(?:-[a-z0-9]+)*$
+        articleType:
+          type: string
+          description: 技术、生活、日记、独立页面。
+          enum:
+            - TECH
+            - LIFE
+            - DIARY
+            - PAGE
+        title:
+          type: string
+          description: 标题，定稿或公开写入时须有非空白文字。
+          maxLength: 200
+        summary:
+          type: string
+          description: 摘要。
+          maxLength: 500
+          nullable: true
+        bodyMarkdown:
+          type: string
+          description: Markdown 原文。可用 /media/{id} 引用媒体。
+        categoryId:
+          type: integer
+          format: int64
+          minimum: 1
+          description: 分类 ID；为空表示未分类。
+          nullable: true
+        coverMediaId:
+          type: integer
+          format: int64
+          minimum: 1
+          description: 封面媒体 ID。
+          nullable: true
+        tags:
+          type: array
+          items:
+            type: string
+          description: 标签文字数组；保存时去除首尾空白、空项和重复项，保留首次出现顺序。
+        visibility:
+          type: string
+          description: 面向访客还需要发布且未回收。
+          enum:
+            - PRIVATE
+            - PUBLIC
+        contentDate:
+          type: string
+          description: 内容所属日期，如 2026-11-25。
+          format: date
+          nullable: true
+        featuredRank:
+          type: integer
+          format: int32
+          minimum: 0
+          description: 精选排名，数字越小越靠前。
+          nullable: true
+        status:
+          type: string
+          description: 发布状态。回收以 deletedAt 另行表示。
+          enum:
+            - DRAFT
+            - PUBLISHED
+            - OFFLINE
+        version:
+          type: integer
+          format: int32
+          minimum: 0
+          description: 使用最近一次读取或成功写入返回的版本。
+        createdAt:
+          type: string
+          description: 创建时间。
+          format: date-time
+        updatedAt:
+          type: string
+          description: 上次变更时间。
+          format: date-time
+        publishedAt:
+          type: string
+          description: 首次发布时间。
+          format: date-time
+          nullable: true
+        deletedAt:
+          type: string
+          description: 回收时间；非空表示在回收站。
+          format: date-time
+          nullable: true
+      required:
+        - id
+        - slug
+        - articleType
+        - title
+        - summary
+        - bodyMarkdown
+        - categoryId
+        - coverMediaId
+        - tags
+        - visibility
+        - contentDate
+        - featuredRank
+        - status
+        - version
+        - createdAt
+        - updatedAt
+        - publishedAt
+        - deletedAt
+    PublicArticleSummary:
+      type: object
+      properties:
+        id:
+          type: integer
+          format: int64
+          minimum: 1
+          description: 资源 ID。
+        slug:
+          type: string
+          description: 小写英文字母、数字及分隔词段的单个短横线。
+          maxLength: 160
+          pattern: ^[a-z0-9]+(?:-[a-z0-9]+)*$
+        articleType:
+          type: string
+          description: 技术、生活、日记、独立页面。
+          enum:
+            - TECH
+            - LIFE
+            - DIARY
+            - PAGE
+        title:
+          type: string
+          description: 标题，定稿或公开写入时须有非空白文字。
+          maxLength: 200
+        summary:
+          type: string
+          description: 摘要。
+          maxLength: 500
+          nullable: true
+        categoryId:
+          type: integer
+          format: int64
+          minimum: 1
+          description: 分类 ID；为空表示未分类。
+          nullable: true
+        coverMediaId:
+          type: integer
+          format: int64
+          minimum: 1
+          description: 封面媒体 ID。
+          nullable: true
+        tags:
+          type: array
+          items:
+            type: string
+          description: 标签文字数组；保存时去除首尾空白、空项和重复项，保留首次出现顺序。
+        contentDate:
+          type: string
+          description: 内容所属日期，如 2026-11-25。
+          format: date
+          nullable: true
+        publishedAt:
+          type: string
+          description: 首次发布时间。
+          format: date-time
+      required:
+        - id
+        - slug
+        - articleType
+        - title
+        - summary
+        - categoryId
+        - coverMediaId
+        - tags
+        - contentDate
+        - publishedAt
+    PublicArticleDetail:
+      type: object
+      properties:
+        id:
+          type: integer
+          format: int64
+          minimum: 1
+          description: 资源 ID。
+        slug:
+          type: string
+          description: 小写英文字母、数字及分隔词段的单个短横线。
+          maxLength: 160
+          pattern: ^[a-z0-9]+(?:-[a-z0-9]+)*$
+        articleType:
+          type: string
+          description: 技术、生活、日记、独立页面。
+          enum:
+            - TECH
+            - LIFE
+            - DIARY
+            - PAGE
+        title:
+          type: string
+          description: 标题，定稿或公开写入时须有非空白文字。
+          maxLength: 200
+        summary:
+          type: string
+          description: 摘要。
+          maxLength: 500
+          nullable: true
+        categoryId:
+          type: integer
+          format: int64
+          minimum: 1
+          description: 分类 ID；为空表示未分类。
+          nullable: true
+        coverMediaId:
+          type: integer
+          format: int64
+          minimum: 1
+          description: 封面媒体 ID。
+          nullable: true
+        tags:
+          type: array
+          items:
+            type: string
+          description: 标签文字数组；保存时去除首尾空白、空项和重复项，保留首次出现顺序。
+        contentDate:
+          type: string
+          description: 内容所属日期，如 2026-11-25。
+          format: date
+          nullable: true
+        publishedAt:
+          type: string
+          description: 首次发布时间。
+          format: date-time
+        bodyMarkdown:
+          type: string
+          description: Markdown 原文。可用 /media/{id} 引用媒体。
+      required:
+        - id
+        - slug
+        - articleType
+        - title
+        - summary
+        - categoryId
+        - coverMediaId
+        - tags
+        - contentDate
+        - publishedAt
+        - bodyMarkdown
+    ArticleCategory:
+      type: object
+      properties:
+        id:
+          type: integer
+          format: int64
+          minimum: 1
+          description: 资源 ID。
+        name:
+          type: string
+          description: 名称首尾空白会被移除，名称唯一。
+          minLength: 1
+          maxLength: 100
+        slug:
+          type: string
+          description: 小写英文字母、数字及分隔词段的单个短横线。
+          maxLength: 100
+          pattern: ^[a-z0-9]+(?:-[a-z0-9]+)*$
+        sortOrder:
+          type: integer
+          format: int32
+          minimum: 0
+          description: 排序，升序展示。
+      required:
+        - id
+        - name
+        - slug
+        - sortOrder
+    ArticleCategoryInput:
+      type: object
+      description: 创建及更新使用同一请求。更新的分类由路径 ID 指定。
+      properties:
+        name:
+          type: string
+          description: 名称首尾空白会被移除，名称唯一。
+          minLength: 1
+          maxLength: 100
+        slug:
+          type: string
+          description: 小写英文字母、数字及分隔词段的单个短横线。
+          maxLength: 100
+          pattern: ^[a-z0-9]+(?:-[a-z0-9]+)*$
+        sortOrder:
+          type: integer
+          format: int32
+          minimum: 0
+          description: 排序，升序展示。
+          nullable: true
+          default: 0
+      required:
+        - name
+        - slug
+    ShowcaseVersionRequest:
+      type: object
+      required:
+        - version
+      properties:
+        version:
+          type: integer
+          format: int32
+          minimum: 0
+          description: 取上次读取或成功写入时返回的版本。
+    ProjectFields:
+      type: object
+      properties:
+        name:
+          type: string
+          maxLength: 200
+          default: ''
+          description: 作品名称，发布时必填。
+        slug:
+          type: string
+          minLength: 1
+          maxLength: 160
+          pattern: ^[a-z0-9]+(?:-[a-z0-9]+)*$
+          description: 本类内容内唯一，回收站继续占用。
+        summary:
+          type: string
+          maxLength: 500
+          nullable: true
+        bodyMarkdown:
+          type: string
+          default: ''
+          description: Markdown 详情，可含 /media/{id} 和相关文章链接。
+        coverMediaId:
+          type: integer
+          format: int64
+          nullable: true
+        techStack:
+          type: array
+          items:
+            type: string
+          default: []
+          description: 技术栈文字列表，保存时去除首尾空白、空项和重复项。
+        repositoryUrl:
+          type: string
+          nullable: true
+          description: HTTP(S) 绝对 URL，含主机，不能含登录凭据。清空可传 null。
+        demoUrl:
+          type: string
+          nullable: true
+          description: HTTP(S) 绝对 URL，含主机，不能含登录凭据。清空可传 null。
+        developmentStage:
+          type: string
+          enum:
+            - DEVELOPING
+            - COMPLETED
+            - MAINTAINING
+            - ARCHIVED
+          default: DEVELOPING
+          description: 开发阶段，与发布状态分别维护。
+        featuredRank:
+          type: integer
+          format: int32
+          minimum: 0
+          nullable: true
+          description: 精选排名，null 表示未入选。
+        sortOrder:
+          type: integer
+          format: int32
+          minimum: 0
+          default: 0
+          description: 展示顺序，较小的排在前面。
+    ProjectCreate:
+      description: 创建草稿，至少提交 slug。
+      allOf:
+        - $ref: '#/components/schemas/ProjectFields'
+        - type: object
+          required:
+            - slug
+    ProjectUpdate:
+      description: 完整保存编辑字段。提交最新版本，缺省字段会按默认值或 null 写入。
+      allOf:
+        - $ref: '#/components/schemas/ProjectFields'
+        - type: object
+          required:
+            - slug
+            - version
+          properties:
+            version:
+              type: integer
+              format: int32
+              minimum: 0
+              description: 取上次读取或成功写入时返回的版本。
+    ProjectPublic:
+      description: 访客列表项和详情使用相同字段。
+      type: object
+      required:
+        - id
+        - name
+        - slug
+        - summary
+        - bodyMarkdown
+        - coverMediaId
+        - techStack
+        - repositoryUrl
+        - demoUrl
+        - developmentStage
+        - featuredRank
+        - sortOrder
+      properties:
+        id:
+          type: integer
+          format: int64
+        name:
+          type: string
+          maxLength: 200
+          default: ''
+          description: 作品名称，发布时必填。
+        slug:
+          type: string
+          minLength: 1
+          maxLength: 160
+          pattern: ^[a-z0-9]+(?:-[a-z0-9]+)*$
+          description: 本类内容内唯一，回收站继续占用。
+        summary:
+          type: string
+          maxLength: 500
+          nullable: true
+        bodyMarkdown:
+          type: string
+          default: ''
+          description: Markdown 详情，可含 /media/{id} 和相关文章链接。
+        coverMediaId:
+          type: integer
+          format: int64
+          nullable: true
+        techStack:
+          type: array
+          items:
+            type: string
+          default: []
+          description: 技术栈文字列表，保存时去除首尾空白、空项和重复项。
+        repositoryUrl:
+          type: string
+          nullable: true
+          description: HTTP(S) 绝对 URL，含主机，不能含登录凭据。清空可传 null。
+        demoUrl:
+          type: string
+          nullable: true
+          description: HTTP(S) 绝对 URL，含主机，不能含登录凭据。清空可传 null。
+        developmentStage:
+          type: string
+          enum:
+            - DEVELOPING
+            - COMPLETED
+            - MAINTAINING
+            - ARCHIVED
+          default: DEVELOPING
+          description: 开发阶段，与发布状态分别维护。
+        featuredRank:
+          type: integer
+          format: int32
+          minimum: 0
+          nullable: true
+          description: 精选排名，null 表示未入选。
+        sortOrder:
+          type: integer
+          format: int32
+          minimum: 0
+          default: 0
+          description: 展示顺序，较小的排在前面。
+    ProjectAdmin:
+      description: 后台列表项、详情和写操作的返回记录。
+      allOf:
+        - $ref: '#/components/schemas/ProjectPublic'
+        - type: object
+          required:
+            - status
+            - version
+            - deletedAt
+            - createdAt
+            - updatedAt
+          properties:
+            status:
+              type: string
+              enum:
+                - DRAFT
+                - PUBLISHED
+                - OFFLINE
+              description: 回收状态另看 deletedAt。
+            version:
+              type: integer
+              format: int32
+              minimum: 0
+              description: 取上次读取或成功写入时返回的版本。
+            deletedAt:
+              type: string
+              format: date-time
+              nullable: true
+              description: UTC 时间点
+            createdAt:
+              type: string
+              format: date-time
+              description: UTC 时间点
+            updatedAt:
+              type: string
+              format: date-time
+              description: UTC 时间点
+    ToolFields:
+      type: object
+      properties:
+        name:
+          type: string
+          maxLength: 100
+          default: ''
+          description: 工具名称，发布时必填。
+        slug:
+          type: string
+          minLength: 1
+          maxLength: 160
+          pattern: ^[a-z0-9]+(?:-[a-z0-9]+)*$
+          description: 本类内容内唯一，回收站继续占用。
+        description:
+          type: string
+          default: ''
+          description: Markdown 说明。
+        iconMediaId:
+          type: integer
+          format: int64
+          nullable: true
+        entryUrl:
+          type: string
+          nullable: true
+          description: 发布时必填。允许单斜杠开头的站内路径，或含主机且不含登录凭据的 HTTP(S) 绝对 URL。目录详情页面中的启动按钮使用此字段。
+        sortOrder:
+          type: integer
+          format: int32
+          minimum: 0
+          default: 0
+          description: 展示顺序，较小的排在前面。
+        visibility:
+          type: string
+          enum:
+            - PRIVATE
+            - PUBLIC
+          default: PRIVATE
+          description: 设为 PUBLIC 且已发布后才对访客可见。
+    ToolCreate:
+      description: 创建草稿，至少提交 slug。
+      allOf:
+        - $ref: '#/components/schemas/ToolFields'
+        - type: object
+          required:
+            - slug
+    ToolUpdate:
+      description: 完整保存编辑字段。提交最新版本，缺省字段会按默认值或 null 写入。
+      allOf:
+        - $ref: '#/components/schemas/ToolFields'
+        - type: object
+          required:
+            - slug
+            - version
+          properties:
+            version:
+              type: integer
+              format: int32
+              minimum: 0
+              description: 取上次读取或成功写入时返回的版本。
+    ToolPublic:
+      description: 访客列表项和详情使用相同字段。
+      type: object
+      required:
+        - id
+        - name
+        - slug
+        - description
+        - iconMediaId
+        - entryUrl
+        - sortOrder
+      properties:
+        id:
+          type: integer
+          format: int64
+        name:
+          type: string
+          maxLength: 100
+          default: ''
+          description: 工具名称，发布时必填。
+        slug:
+          type: string
+          minLength: 1
+          maxLength: 160
+          pattern: ^[a-z0-9]+(?:-[a-z0-9]+)*$
+          description: 本类内容内唯一，回收站继续占用。
+        description:
+          type: string
+          default: ''
+          description: Markdown 说明。
+        iconMediaId:
+          type: integer
+          format: int64
+          nullable: true
+        entryUrl:
+          type: string
+          nullable: true
+          description: 发布时必填。允许单斜杠开头的站内路径，或含主机且不含登录凭据的 HTTP(S) 绝对 URL。目录详情页面中的启动按钮使用此字段。
+        sortOrder:
+          type: integer
+          format: int32
+          minimum: 0
+          default: 0
+          description: 展示顺序，较小的排在前面。
+    ToolAdmin:
+      description: 后台列表项、详情和写操作的返回记录。
+      allOf:
+        - $ref: '#/components/schemas/ToolPublic'
+        - type: object
+          required:
+            - visibility
+            - status
+            - version
+            - deletedAt
+            - createdAt
+            - updatedAt
+          properties:
+            visibility:
+              type: string
+              enum:
+                - PRIVATE
+                - PUBLIC
+              default: PRIVATE
+              description: 设为 PUBLIC 且已发布后才对访客可见。
+            status:
+              type: string
+              enum:
+                - DRAFT
+                - PUBLISHED
+                - OFFLINE
+              description: 回收状态另看 deletedAt。
+            version:
+              type: integer
+              format: int32
+              minimum: 0
+              description: 取上次读取或成功写入时返回的版本。
+            deletedAt:
+              type: string
+              format: date-time
+              nullable: true
+              description: UTC 时间点
+            createdAt:
+              type: string
+              format: date-time
+              description: UTC 时间点
+            updatedAt:
+              type: string
+              format: date-time
+              description: UTC 时间点

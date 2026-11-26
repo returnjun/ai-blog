@@ -3,37 +3,40 @@ package daoha.top.domain.media.service;
 import daoha.top.domain.media.adapter.port.IFileStore;
 import daoha.top.domain.media.adapter.repository.IMediaAssetRepository;
 import daoha.top.domain.media.model.entity.MediaAsset;
+import daoha.top.domain.media.model.valobj.StorageLocation;
+import daoha.top.domain.media.service.factory.FileStoreFactory;
 import daoha.top.types.exception.SiteException;
 import java.io.*;
 import java.net.URLConnection;
 import java.nio.charset.StandardCharsets;
 import java.util.List;
-import java.util.UUID;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.support.TransactionTemplate;
 
 @Service
 public class MediaLibraryService {
     private final IMediaAssetRepository assets;
-    private final IFileStore files;
+    private final FileStoreFactory stores;
     private final TransactionTemplate transactions;
-    public MediaLibraryService(IMediaAssetRepository assets, IFileStore files, TransactionTemplate transactions) {
-        this.assets = assets; this.files = files; this.transactions = transactions;
+    public MediaLibraryService(IMediaAssetRepository assets, FileStoreFactory stores, TransactionTemplate transactions) {
+        this.assets = assets; this.stores = stores; this.transactions = transactions;
     }
 
     public MediaAsset upload(long owner, String name, InputStream input) {
         if (name == null || name.isBlank() || name.length() > 255 || name.chars().anyMatch(Character::isISOControl))
             throw SiteException.invalid("文件名为空、过长或含控制字符");
-        if (!"LOCAL".equals(assets.defaultProvider())) throw SiteException.conflict("当前实例仅已启用本地文件存储");
+        StorageLocation location = stores.newLocation(assets.defaultProvider());
         BufferedInputStream stream = new BufferedInputStream(input);
         String mime = detectType(stream);
-        String key = UUID.randomUUID().toString();
         // 先提交位置预留。进程中断后，未完成的文件仍能由管理端定位和清理。
-        long id = transactions.execute(s -> assets.start(owner,key,name,mime));
+        long id = transactions.execute(s -> assets.start(owner,location,name,mime));
         return transactions.execute(s -> {
             MediaAsset reserved = assets.lock(owner,id);
             if (reserved == null || !"UPLOADING".equals(reserved.status())) throw SiteException.conflict("上传已取消");
-            long bytes = files.writeNew(key, stream);
+            // 按预留记录写入，即使管理员此时切换了新文件的默认存储，目标也保持一致。
+            StorageLocation reservedLocation = reserved.location();
+            IFileStore store = stores.forProvider(reservedLocation.provider());
+            long bytes = store.writeNew(reservedLocation, stream);
             assets.complete(owner,id,bytes);
             return assets.owned(owner,id);
         });
@@ -76,15 +79,16 @@ public class MediaLibraryService {
         MediaAsset asset = assets.publicReady(id);
         if (asset == null && owner != null) asset = assets.owned(owner,id);
         if (asset == null || !asset.ready()) throw SiteException.notFound("媒体不存在");
-        requireLocal(asset);
-        return new Download(asset, files.open(asset.key()));
+        StorageLocation location = asset.location();
+        return new Download(asset, stores.forProvider(location.provider()).open(location));
     }
 
     public void delete(long owner, long id) {
         transactions.executeWithoutResult(s -> {
             MediaAsset current = assets.lock(owner,id);
             if (current == null) throw SiteException.notFound("媒体不存在");
-            requireLocal(current);
+            // 先确认能清理该文件，再把记录标为删除中。
+            stores.forProvider(current.location().provider());
             if (!"DELETING".equals(current.status()) && !assets.markDeleting(owner,id))
                 throw SiteException.conflict("媒体仍有引用，请先移除引用");
         });
@@ -94,10 +98,8 @@ public class MediaLibraryService {
             if (!"DELETING".equals(current.status())) throw SiteException.conflict("媒体状态已改变");
             if (!assets.remove(owner,id)) throw SiteException.conflict("媒体仍有引用");
             // 元数据删除尚未提交，行锁持续到文件清理成功，失败时回滚为 DELETING。
-            files.delete(current.key());
+            StorageLocation location = current.location();
+            stores.forProvider(location.provider()).delete(location);
         });
-    }
-    private void requireLocal(MediaAsset asset) {
-        if (!"LOCAL".equals(asset.provider())) throw SiteException.conflict("此文件的云存储适配器尚未配置");
     }
 }

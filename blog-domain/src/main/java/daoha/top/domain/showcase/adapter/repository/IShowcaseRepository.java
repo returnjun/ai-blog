@@ -1,7 +1,7 @@
 package daoha.top.domain.showcase.adapter.repository;
 
 import daoha.top.domain.showcase.model.entity.ShowcaseEntry;
-import daoha.top.domain.showcase.model.valobj.ShowcaseAction;
+import daoha.top.domain.publication.model.valobj.PublicationAction;
 
 import java.util.List;
 import java.util.Optional;
@@ -14,5 +14,5 @@ public interface IShowcaseRepository<T> {
     long countOwned(long ownerId, boolean inTrash);
     long create(long ownerId, T details);
     boolean update(long ownerId, long id, int version, T details);
-    boolean change(long ownerId, long id, int version, ShowcaseAction action);
+    boolean change(long ownerId, long id, int version, PublicationAction action);
 }

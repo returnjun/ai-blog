@@ -3,7 +3,7 @@ package daoha.top.infrastructure.adapter.repository;
 import daoha.top.domain.showcase.adapter.repository.IToolEntryRepository;
 import daoha.top.domain.showcase.model.entity.ToolEntry;
 import daoha.top.domain.showcase.model.entity.ShowcaseEntry;
-import daoha.top.domain.showcase.model.valobj.ShowcaseAction;
+import daoha.top.domain.publication.model.valobj.PublicationAction;
 import daoha.top.infrastructure.dao.IToolCatalogDao;
 import daoha.top.infrastructure.dao.po.ToolCatalogPO;
 import org.springframework.stereotype.Repository;
@@ -67,7 +67,7 @@ public class ToolEntryRepository implements IToolEntryRepository {
     }
 
     @Override
-    public boolean change(long ownerId, long id, int version, ShowcaseAction action) {
+    public boolean change(long ownerId, long id, int version, PublicationAction action) {
         return switch (action) {
             case PUBLISH -> dao.publish(ownerId, id, version);
             case OFFLINE -> dao.takeOffline(ownerId, id, version);

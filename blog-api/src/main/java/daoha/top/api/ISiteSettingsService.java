@@ -9,5 +9,7 @@ import java.util.Map;
 public interface ISiteSettingsService {
     Response<Map<String, Object>> publicSettings();
     Response<Map<String, Object>> adminSettings();
+    /** 返回当前部署可选的文件存储方式，键为配置代码，值为展示名称。 */
+    Response<Map<String, String>> storageProviders();
     Response<Map<String, Object>> update(String key, SettingValueDTO request);
 }

@@ -3,6 +3,7 @@ package daoha.top.infrastructure.adapter.repository;
 import com.alibaba.fastjson.JSON;
 import daoha.top.domain.media.adapter.repository.IMediaAssetRepository;
 import daoha.top.domain.media.model.entity.MediaAsset;
+import daoha.top.domain.media.model.valobj.StorageLocation;
 import daoha.top.infrastructure.dao.IMediaAssetDao;
 import daoha.top.infrastructure.dao.ISiteSettingDao;
 import daoha.top.infrastructure.dao.po.MediaAssetPO;
@@ -21,11 +22,12 @@ public class MediaAssetRepository implements IMediaAssetRepository {
         var setting = settings.findByKey("media_default_storage");
         return setting == null ? "LOCAL" : JSON.parseObject(setting.getSettingValue(), String.class);
     }
-    public long start(long owner, String key, String name, String mime) {
+    public long start(long owner, StorageLocation location, String name, String mime) {
         var row = new MediaAssetPO();
         row.setOwnerId(owner);
-        row.setStorageProvider("LOCAL");
-        row.setObjectKey(key);
+        row.setStorageProvider(location.provider());
+        row.setBucket(location.bucket());
+        row.setObjectKey(location.key());
         row.setOriginalName(name);
         row.setMimeType(mime);
         dao.insertUploading(row);
@@ -46,6 +48,7 @@ public class MediaAssetRepository implements IMediaAssetRepository {
     public boolean remove(long owner,long id) { return dao.deleteAfterStorageRemoval(owner,id)==1; }
     private MediaAsset model(MediaAssetPO p) {
         return p == null ? null : new MediaAsset(p.getId(),p.getOwnerId(),p.getOriginalName(),p.getMimeType(),
-                p.getSizeBytes(),p.getVisibility(),p.getStatus(),p.getStorageProvider(),p.getObjectKey());
+                p.getSizeBytes(),p.getVisibility(),p.getStatus(),
+                new StorageLocation(p.getStorageProvider(),p.getBucket(),p.getObjectKey()));
     }
 }

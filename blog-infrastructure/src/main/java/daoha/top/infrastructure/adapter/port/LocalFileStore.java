@@ -1,9 +1,11 @@
 package daoha.top.infrastructure.adapter.port;
 
 import daoha.top.domain.media.adapter.port.IFileStore;
+import daoha.top.domain.media.model.valobj.StorageLocation;
 import daoha.top.types.exception.SiteException;
 import java.io.*;
 import java.nio.file.*;
+import java.util.UUID;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Component;
 
@@ -14,8 +16,22 @@ public class LocalFileStore implements IFileStore {
     public LocalFileStore(@Value("${personal-site.upload-dir:./data/uploads}") String directory) {
         root = Path.of(directory).toAbsolutePath().normalize();
     }
-    private Path resolve(String key) {
-        Path path = root.resolve(key).normalize();
+    @Override
+    public String provider() { return "LOCAL"; }
+
+    @Override
+    public String displayName() { return "本地存储"; }
+
+    @Override
+    public StorageLocation newLocation() {
+        return new StorageLocation(provider(), null, UUID.randomUUID().toString());
+    }
+
+    private Path resolve(StorageLocation location) {
+        if (!provider().equals(location.provider()) || location.bucket() != null) {
+            throw new IllegalStateException("本地存储位置无效");
+        }
+        Path path = root.resolve(location.key()).normalize();
         if (path.equals(root) || !path.startsWith(root)) throw new IllegalStateException("无效的媒体存储位置");
         Path current = root;
         for (Path part : root.relativize(path)) {
@@ -24,21 +40,24 @@ public class LocalFileStore implements IFileStore {
         }
         return path;
     }
-    public long writeNew(String key, InputStream input) {
+    @Override
+    public long writeNew(StorageLocation location, InputStream input) {
         try {
             Files.createDirectories(root);
-            try (OutputStream out = Files.newOutputStream(resolve(key), StandardOpenOption.CREATE_NEW)) {
+            try (OutputStream out = Files.newOutputStream(resolve(location), StandardOpenOption.CREATE_NEW)) {
                 return input.transferTo(out);
             }
         } catch (IOException e) { throw new UncheckedIOException("本地文件写入失败", e); }
     }
-    public InputStream open(String key) {
-        try { return Files.newInputStream(resolve(key), LinkOption.NOFOLLOW_LINKS); }
+    @Override
+    public InputStream open(StorageLocation location) {
+        try { return Files.newInputStream(resolve(location), LinkOption.NOFOLLOW_LINKS); }
         catch (NoSuchFileException e) { throw SiteException.notFound("文件不存在"); }
         catch (IOException e) { throw new UncheckedIOException("文件读取失败", e); }
     }
-    public void delete(String key) {
-        try { Files.deleteIfExists(resolve(key)); }
+    @Override
+    public void delete(StorageLocation location) {
+        try { Files.deleteIfExists(resolve(location)); }
         catch (IOException e) { throw new UncheckedIOException("文件清理失败，可再次尝试", e); }
     }
 }

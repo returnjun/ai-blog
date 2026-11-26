@@ -1,5 +1,6 @@
 package daoha.top.domain.content.model.valobj;
 
+import daoha.top.domain.publication.model.valobj.PublicationContent;
 import daoha.top.types.exception.SiteException;
 import java.time.LocalDate;
 import java.util.LinkedHashSet;
@@ -10,7 +11,7 @@ import java.util.UUID;
 /** 一次完整保存涉及的内容。首稿允许暂缺标题、正文和访问地址。 */
 public record ArticleContent(String slug, String articleType, String title, String summary,
         String bodyMarkdown, Long categoryId, Long coverMediaId, List<String> tags,
-        String visibility, LocalDate contentDate, Integer featuredRank) {
+        String visibility, LocalDate contentDate, Integer featuredRank) implements PublicationContent {
     private static final Set<String> TYPES = Set.of("TECH", "LIFE", "DIARY", "PAGE");
 
     public static boolean validType(String type) {
@@ -44,7 +45,11 @@ public record ArticleContent(String slug, String articleType, String title, Stri
         return value == null ? 0 : value.codePointCount(0, value.length());
     }
 
-    public void requirePublishable() {
+    @Override public Long mediaId() { return coverMediaId; }
+    @Override public String markdown() { return bodyMarkdown; }
+    @Override public boolean publicWhenPublished() { return "PUBLIC".equals(visibility); }
+
+    @Override public void requirePublishable() {
         if (title == null || title.isBlank()) throw SiteException.invalid("发布文章前请填写标题");
     }
 }

@@ -1,11 +1,13 @@
 package daoha.top.domain.media.adapter.repository;
 
 import daoha.top.domain.media.model.entity.MediaAsset;
+import daoha.top.domain.media.model.valobj.StorageLocation;
 import java.util.List;
 
 public interface IMediaAssetRepository {
     String defaultProvider();
-    long start(long owner, String key, String name, String mime);
+    /** 在写入文件前持久化本次上传分配的完整位置。 */
+    long start(long owner, StorageLocation location, String name, String mime);
     void complete(long owner, long id, long bytes);
     MediaAsset owned(long owner, long id);
     MediaAsset publicReady(long id);

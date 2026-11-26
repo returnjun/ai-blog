@@ -444,19 +444,27 @@ async function showMedia(box, page) {
   box.append(pager(list, page, next => navigate('media', false, next)));
 }
 async function showSettings(box) {
-  const settings = await api('settings');
+  const [settings, storageProviders] = await Promise.all([api('settings'), api('settings/storage-providers')]);
   if (!box.isConnected) return;
   box.replaceChildren(heading('站点设置'));
   const sheet = el('div', null, 'sheet'); box.append(sheet);
   const specs = [
     ['site_name','网站名称','text'], ['site_description','网站简介','textarea'],
     ['site_timezone','展示时区','text'], ['page_size','每页条数','number'],
-    ['media_default_storage','新文件默认存储',{LOCAL:'本地存储'}]
+    ['media_default_storage','新文件默认存储',storageProviders]
   ];
   for (const spec of specs) {
     const [key] = spec;
     const form = el('form', null, 'setting'), fieldLabel = field(spec, settings, []);
     const control = fieldLabel.querySelector('input,textarea,select');
+    // 移除适配器后保留当前配置的显示，让站主明确选择替代项再保存。
+    if (key === 'media_default_storage' && settings[key] && !Object.hasOwn(storageProviders, settings[key])) {
+      const unavailable = el('option', settings[key] + '（当前未启用）');
+      unavailable.value = '';
+      unavailable.disabled = true;
+      control.prepend(unavailable);
+      unavailable.selected = true;
+    }
     if (key === 'page_size') { control.min = '1'; control.max = '100'; }
     if (key !== 'site_description') control.required = true;
     const save = el('button', '保存'); save.type = 'submit';

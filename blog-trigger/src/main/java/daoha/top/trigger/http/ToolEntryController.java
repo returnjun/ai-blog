@@ -7,9 +7,11 @@ import daoha.top.api.dto.ShowcaseVersionDTO;
 import daoha.top.api.response.Response;
 import daoha.top.domain.showcase.model.entity.ToolEntry;
 import daoha.top.domain.showcase.model.entity.ShowcaseEntry;
-import daoha.top.domain.showcase.model.valobj.ShowcaseAction;
+import daoha.top.domain.publication.model.valobj.PublicationAction;
 import daoha.top.domain.showcase.service.ToolEntryService;
 import org.springframework.web.bind.annotation.*;
+
+import java.util.Locale;
 
 /** 工具目录入口，管理员归属始终取自服务端会话。 */
 @RestController
@@ -71,7 +73,7 @@ public class ToolEntryController implements IToolEntryService {
     @PostMapping(ADMIN + "/{id}/{action:publish|offline|trash|restore}")
     public Response<ToolEntryDTO.Admin> change(@PathVariable("id") long id, @PathVariable("action") String action,
                                          @RequestBody ShowcaseVersionDTO request) {
-        return ok(adminDto(service.change(session.currentId(), id, request.version(), ShowcaseAction.fromRoute(action))));
+        return ok(adminDto(service.change(session.currentId(), id, request.version(), PublicationAction.valueOf(action.toUpperCase(Locale.ROOT)))));
     }
 
     private ToolEntry toDomain(ToolEntryDTO.Edit request) {

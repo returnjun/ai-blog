@@ -104,6 +104,64 @@ class MediaLibraryHttpIT {
     }
 
     @Test
+    void disabledCloudProviderCannotReadOrDeleteLocalFileWithSameKey() throws Exception {
+        byte[] bytes = "本地文件内容".getBytes(StandardCharsets.UTF_8);
+        try (var owner = AdminHttpFixture.create(admins, http)) {
+            try {
+                long localId = upload(owner, "local.txt", MediaType.TEXT_PLAIN, bytes).path("id").asLong();
+                String key = jdbc.queryForObject("SELECT object_key FROM media_asset WHERE id=? "
+                        + "AND storage_provider='LOCAL' AND bucket IS NULL", String.class, localId);
+                // 对象键只在各自的存储类型和桶内唯一，迁移前留下的 COS 记录完全合法。
+                jdbc.update("INSERT INTO media_asset(owner_id,storage_provider,bucket,object_key,original_name,"
+                        + "mime_type,status,visibility) VALUES(?,'COS','legacy-bucket',?,'cloud.txt',"
+                        + "'text/plain','READY','PUBLIC')", owner.id(), key);
+                long cloudId = jdbc.queryForObject("SELECT id FROM media_asset WHERE owner_id=? "
+                        + "AND storage_provider='COS' AND object_key=?", Long.class, owner.id(), key);
+                var download = http.getForEntity("/media/" + cloudId, JsonNode.class);
+                assertEquals(HttpStatus.CONFLICT, download.getStatusCode());
+                assertEquals("0409", download.getBody().path("code").asText());
+                var deletion = action(owner, HttpMethod.DELETE, ADMIN + "/" + cloudId, null);
+                assertEquals(HttpStatus.CONFLICT, deletion.getStatusCode());
+                assertEquals("0409", deletion.getBody().path("code").asText());
+                assertEquals(1, jdbc.queryForObject("SELECT COUNT(*) FROM media_asset WHERE id=? AND "
+                        + "storage_provider='COS' AND bucket='legacy-bucket' AND object_key=? AND status='READY'",
+                        Integer.class, cloudId, key));
+                // 无法公开读取的引用是可编辑的输入错误；管理员可沿用原版本修改草稿。
+                String slug = "cos-it-" + UUID.randomUUID();
+                String body = "[附件](/media/" + cloudId + ")";
+                var draft = ok(action(owner, HttpMethod.POST, "/api/v1/admin/articles",
+                        Map.of("slug", slug, "title", "云存储附件", "bodyMarkdown", body, "visibility", "PUBLIC")));
+                long articleId = draft.path("id").asLong();
+                String articlePath = "/api/v1/admin/articles/" + articleId;
+                var publish = action(owner, HttpMethod.POST, articlePath + "/publish", Map.of("version", 0));
+                assertEquals(HttpStatus.BAD_REQUEST, publish.getStatusCode());
+                assertEquals("0002", publish.getBody().path("code").asText());
+                assertEquals(1, jdbc.queryForObject("SELECT COUNT(*) FROM article WHERE id=? AND owner_id=? "
+                                + "AND status='DRAFT' AND visibility='PUBLIC' AND version=0 AND published_at IS NULL",
+                        Integer.class, articleId, owner.id()));
+                String publicPath = "/api/v1/articles/" + slug;
+                assertEquals(HttpStatus.NOT_FOUND, http.getForEntity(publicPath, JsonNode.class).getStatusCode());
+
+                ok(action(owner, HttpMethod.PUT, articlePath, Map.of("slug", slug, "articleType", "TECH",
+                        "title", "云存储附件", "bodyMarkdown", body, "visibility", "PRIVATE", "version", 0)));
+                var privateFinal = ok(action(owner, HttpMethod.POST, articlePath + "/publish", Map.of("version", 1)));
+                assertEquals("PUBLISHED", privateFinal.path("status").asText());
+                assertEquals(1, jdbc.queryForObject("SELECT COUNT(*) FROM article WHERE id=? AND status='PUBLISHED' "
+                        + "AND visibility='PRIVATE' AND version=2 AND body_markdown=?", Integer.class, articleId, body));
+                assertEquals(HttpStatus.NOT_FOUND, http.getForEntity(publicPath, JsonNode.class).getStatusCode());
+
+                assertArrayEquals(bytes, Files.readAllBytes(uploads.resolve(key)));
+                assertArrayEquals(bytes, read(localId, owner).getBody());
+                ok(action(owner, HttpMethod.DELETE, ADMIN + "/" + localId, null));
+                assertFalse(Files.exists(uploads.resolve(key)));
+            } finally {
+                jdbc.update("DELETE FROM article WHERE owner_id=?", owner.id());
+                jdbc.update("DELETE FROM media_asset WHERE owner_id=?", owner.id());
+            }
+        }
+    }
+
+    @Test
     void unrecognizedContentDownloadsAsAttachmentRegardlessOfDeclaredType() {
         try (var owner = AdminHttpFixture.create(admins, http)) {
             byte[] text = "<p>普通 HTML 文档</p>".getBytes(StandardCharsets.UTF_8);

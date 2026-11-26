@@ -4,7 +4,7 @@ import com.alibaba.fastjson.JSON;
 import daoha.top.domain.showcase.adapter.repository.IProjectRepository;
 import daoha.top.domain.showcase.model.entity.Project;
 import daoha.top.domain.showcase.model.entity.ShowcaseEntry;
-import daoha.top.domain.showcase.model.valobj.ShowcaseAction;
+import daoha.top.domain.publication.model.valobj.PublicationAction;
 import daoha.top.infrastructure.dao.IProjectDao;
 import daoha.top.infrastructure.dao.po.ProjectPO;
 import org.springframework.stereotype.Repository;
@@ -68,7 +68,7 @@ public class ProjectRepository implements IProjectRepository {
     }
 
     @Override
-    public boolean change(long ownerId, long id, int version, ShowcaseAction action) {
+    public boolean change(long ownerId, long id, int version, PublicationAction action) {
         return switch (action) {
             case PUBLISH -> dao.publish(ownerId, id, version);
             case OFFLINE -> dao.takeOffline(ownerId, id, version);

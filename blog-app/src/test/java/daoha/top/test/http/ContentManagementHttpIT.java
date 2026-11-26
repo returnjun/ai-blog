@@ -109,13 +109,59 @@ class ContentManagementHttpIT {
                 jdbc.update("UPDATE media_asset SET visibility='PRIVATE' WHERE id=?", mediaId);
                 var rejected = call(author, HttpMethod.POST, path + "/restore", Map.of("version", 2));
                 assertEquals(400, rejected.getStatusCode().value(), () -> String.valueOf(rejected.getBody()));
+                assertEquals("0002", rejected.getBody().path("code").asText());
+                assertEquals(1, jdbc.queryForObject("SELECT COUNT(*) FROM article WHERE id=? AND version=2 "
+                        + "AND deleted_at IS NOT NULL", Integer.class, id));
+
+                // 旧库 TRIM 允许仅含制表符的标题，恢复已发布内容时仍须满足当前发布规则。
+                jdbc.update("UPDATE media_asset SET visibility='PUBLIC' WHERE id=?", mediaId);
+                jdbc.update("UPDATE article SET title=CHAR(9) WHERE owner_id=? AND id=?", author.id(), id);
+                var blankTitle = call(author, HttpMethod.POST, path + "/restore", Map.of("version", 2));
+                assertEquals(HttpStatus.BAD_REQUEST, blankTitle.getStatusCode());
+                assertEquals("0002", blankTitle.getBody().path("code").asText());
                 assertEquals(1, jdbc.queryForObject(
-                        "SELECT COUNT(*) FROM article WHERE id=? AND version=2 AND deleted_at IS NOT NULL", Integer.class, id));
+                        "SELECT COUNT(*) FROM article WHERE id=? AND status='PUBLISHED' AND version=2 "
+                                + "AND deleted_at IS NOT NULL AND HEX(title)='09'", Integer.class, id));
                 assertEquals(404, http.getForEntity("/api/v1/articles/" + result.path("slug").asText(), JsonNode.class)
                         .getStatusCode().value());
             } finally {
                 jdbc.update("DELETE FROM article WHERE owner_id=?", author.id());
                 jdbc.update("DELETE FROM media_asset WHERE owner_id=? AND object_key=?", author.id(), key);
+            }
+        }
+    }
+
+    @Test
+    void draftRestoreAcceptsIncompleteContentAndPrivateMediaButRequiresReadyMedia() {
+        String key = "draft-it-" + UUID.randomUUID();
+        try (var author = AdminHttpFixture.create(admins, http)) {
+            try {
+                jdbc.update("INSERT INTO media_asset(owner_id,object_key,original_name,mime_type,status) "
+                        + "VALUES(?,?, '草稿封面.png','image/png','READY')", author.id(), key);
+                long mediaId = jdbc.queryForObject("SELECT id FROM media_asset WHERE owner_id=? AND object_key=?",
+                        Long.class, author.id(), key);
+                var draft = ok(call(author, HttpMethod.POST, ADMIN, Map.of("visibility", "PUBLIC", "coverMediaId", mediaId)));
+                long id = draft.path("id").asLong();
+                String path = ADMIN + "/" + id;
+                ok(call(author, HttpMethod.POST, path + "/trash", Map.of("version", 0)));
+                jdbc.update("UPDATE media_asset SET status='DELETING' WHERE id=?", mediaId);
+                var rejected = call(author, HttpMethod.POST, path + "/restore", Map.of("version", 1));
+                assertEquals(HttpStatus.BAD_REQUEST, rejected.getStatusCode());
+                assertEquals("0002", rejected.getBody().path("code").asText());
+                assertEquals(1, jdbc.queryForObject("SELECT COUNT(*) FROM article WHERE id=? AND version=1 "
+                        + "AND deleted_at IS NOT NULL", Integer.class, id));
+
+                jdbc.update("UPDATE media_asset SET status='READY' WHERE id=?", mediaId);
+                var restored = ok(call(author, HttpMethod.POST, path + "/restore", Map.of("version", 1)));
+                assertEquals("DRAFT", restored.path("status").asText());
+                assertEquals(2, restored.path("version").asInt());
+                assertEquals(1, jdbc.queryForObject("SELECT COUNT(*) FROM article WHERE id=? AND status='DRAFT' "
+                        + "AND version=2 AND deleted_at IS NULL AND published_at IS NULL", Integer.class, id));
+                assertEquals(HttpStatus.NOT_FOUND, http.getForEntity("/api/v1/articles/" + draft.path("slug").asText(),
+                        JsonNode.class).getStatusCode());
+            } finally {
+                jdbc.update("DELETE FROM article WHERE owner_id=?", author.id());
+                jdbc.update("DELETE FROM media_asset WHERE owner_id=?", author.id());
             }
         }
     }

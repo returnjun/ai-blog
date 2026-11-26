@@ -1,5 +1,6 @@
 package daoha.top.domain.settings.service;
 
+import daoha.top.domain.media.service.factory.FileStoreFactory;
 import daoha.top.domain.settings.adapter.repository.ISiteSettingRepository;
 import daoha.top.types.exception.SiteException;
 import org.springframework.stereotype.Service;
@@ -18,8 +19,15 @@ public class SiteSettingsService {
     private static final Set<String> DISPLAY_KEYS = Set.of("site_name", "site_description", "site_timezone", "page_size");
     private static final Set<String> ADMIN_KEYS = Set.of("site_name", "site_description", "site_timezone", "page_size", "media_default_storage");
     private final ISiteSettingRepository repository;
+    private final FileStoreFactory fileStores;
 
-    public SiteSettingsService(ISiteSettingRepository repository) { this.repository = repository; }
+    public SiteSettingsService(ISiteSettingRepository repository, FileStoreFactory fileStores) {
+        this.repository = repository;
+        this.fileStores = fileStores;
+    }
+
+    /** 管理端的可选存储方式与上传服务共用同一组已启用策略。 */
+    public Map<String, String> storageProviders() { return fileStores.enabledProviders(); }
 
     public Map<String, Object> publicSettings() { return select(DISPLAY_KEYS); }
 
@@ -42,8 +50,10 @@ public class SiteSettingsService {
             case "site_timezone" -> timezone(value);
             case "page_size" -> pageSize(value);
             case "media_default_storage" -> {
-                if (!"LOCAL".equals(value)) throw SiteException.invalid("当前已启用的上传存储方式为 LOCAL");
-                yield "LOCAL";
+                if (!(value instanceof String provider) || !fileStores.isEnabled(provider)) {
+                    throw SiteException.invalid("请选择已启用的上传存储方式");
+                }
+                yield provider;
             }
             default -> throw SiteException.invalid("未知的站点配置键");
         };

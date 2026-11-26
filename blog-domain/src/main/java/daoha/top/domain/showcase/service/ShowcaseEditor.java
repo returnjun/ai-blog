@@ -1,11 +1,11 @@
 package daoha.top.domain.showcase.service;
 
-import daoha.top.domain.media.service.MediaReferenceService;
+import daoha.top.domain.publication.model.valobj.PublicationAction;
+import daoha.top.domain.publication.service.factory.PublicationRuleFactory;
 import daoha.top.domain.showcase.adapter.repository.IShowcaseRepository;
 import daoha.top.domain.showcase.model.entity.ShowcaseDetails;
 import daoha.top.domain.showcase.model.entity.ShowcaseEntry;
 import daoha.top.domain.showcase.model.entity.ShowcaseFields;
-import daoha.top.domain.showcase.model.valobj.ShowcaseAction;
 import daoha.top.types.exception.SiteException;
 import daoha.top.types.model.PageResult;
 import org.springframework.transaction.annotation.Transactional;
@@ -13,11 +13,12 @@ import org.springframework.transaction.annotation.Transactional;
 /** 统一作品和工具目录的归属、回收站、并发控制与媒体行锁协议。 */
 public abstract class ShowcaseEditor<T extends ShowcaseDetails<T>> {
     private final IShowcaseRepository<T> repository;
-    private final MediaReferenceService media;
+    private final PublicationRuleFactory publication;
+    private static final String STATE_CONFLICT = "记录的版本或展示状态已变化，请刷新后重试";
 
-    protected ShowcaseEditor(IShowcaseRepository<T> repository, MediaReferenceService media) {
+    protected ShowcaseEditor(IShowcaseRepository<T> repository, PublicationRuleFactory publication) {
         this.repository = repository;
-        this.media = media;
+        this.publication = publication;
     }
 
     protected static long offset(int page, int size) {
@@ -42,7 +43,7 @@ public abstract class ShowcaseEditor<T extends ShowcaseDetails<T>> {
     @Transactional
     public ShowcaseEntry<T> create(long ownerId, T input) {
         T details = input.normalized();
-        media.check(ownerId, details.mediaId(), details.markdown(), false);
+        publication.forWrite(ownerId, details, false).check();
         return owned(ownerId, repository.create(ownerId, details));
     }
 
@@ -51,23 +52,16 @@ public abstract class ShowcaseEditor<T extends ShowcaseDetails<T>> {
         ShowcaseEntry<T> current = versioned(ownerId, id, version);
         if (current.deletedAt() != null) throw SiteException.conflict("请先恢复回收站中的记录");
         T details = input.normalized();
-        boolean published = "PUBLISHED".equals(current.status());
-        if (published) details.requirePublishable();
-        media.check(ownerId, details.mediaId(), details.markdown(), published && details.publicWhenPublished());
+        publication.forWrite(ownerId, details, "PUBLISHED".equals(current.status())).check();
         if (!repository.update(ownerId, id, version, details)) throw conflict();
         return owned(ownerId, id);
     }
 
     @Transactional
-    public ShowcaseEntry<T> change(long ownerId, long id, Integer version, ShowcaseAction action) {
+    public ShowcaseEntry<T> change(long ownerId, long id, Integer version, PublicationAction action) {
         ShowcaseEntry<T> current = versioned(ownerId, id, version);
-        if (!current.allows(action)) throw conflict();
-        if (action == ShowcaseAction.PUBLISH || action == ShowcaseAction.RESTORE) {
-            T details = current.details();
-            boolean published = action == ShowcaseAction.PUBLISH || "PUBLISHED".equals(current.status());
-            if (published) details.requirePublishable();
-            media.check(ownerId, details.mediaId(), details.markdown(), published && details.publicWhenPublished());
-        }
+        publication.forTransition(ownerId, current.details(), current.status(), current.deletedAt() != null,
+                action, STATE_CONFLICT).check();
         if (!repository.change(ownerId, id, version, action)) throw conflict();
         return owned(ownerId, id);
     }
@@ -80,6 +74,6 @@ public abstract class ShowcaseEditor<T extends ShowcaseDetails<T>> {
     }
 
     private static SiteException conflict() {
-        return SiteException.conflict("记录的版本或展示状态已变化，请刷新后重试");
+        return SiteException.conflict(STATE_CONFLICT);
     }
 }

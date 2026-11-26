@@ -28,6 +28,12 @@ public class SiteSettingsController implements ISiteSettingsService {
     }
 
     @Override
+    @GetMapping("/api/v1/admin/settings/storage-providers")
+    public Response<Map<String, String>> storageProviders() {
+        return new Response<>("0000", "成功", settings.storageProviders());
+    }
+
+    @Override
     @PutMapping("/api/v1/admin/settings/{key}")
     public Response<Map<String, Object>> update(@PathVariable("key") String key, @RequestBody SettingValueDTO request) {
         return new Response<>("0000", "成功", settings.update(key, request.value()));

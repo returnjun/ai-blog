@@ -22,6 +22,8 @@ Windows 下在项目根目录运行[启动脚本](start-local.ps1)。第一次�
 
 ## 页面与接口
 
+前端联调使用 [OpenAPI 3.0.3 接口文档](docs/api/openapi.yaml)。将该文件导入 Apifox、Postman 或本地 Swagger 工具即可查看 39 个操作的参数、请求体、返回字段及错误。下面的路径对照和写作示例可用于开发第一个页面。
+
 公开页面有 `/`、`/articles`、`/articles/{slug}`、`/projects`、`/projects/{slug}`、`/tools`、`/catalog/tools/{slug}` 和 `/about`。“关于我”读取 slug 为 `about` 的公开独立页面。工具目录详情中的访问入口可以指向独立工具。Markdown 正文支持本地媒体地址 `/media/{id}`，浏览器渲染时关闭原始 HTML。
 
 以下业务接口以 `/api/v1` 为前缀，文件字节独立从 `/media/{id}` 读取。JSON 响应使用 `{code, info, data}`；分页数据使用 `{items, total}`，分类列表直接返回数组。
@@ -32,9 +34,74 @@ Windows 下在项目根目录运行[启动脚本](start-local.ps1)。第一次�
 | 展示 `showcase` | `GET /projects`、`GET /tools` 及各自的 `/{slug}` 详情。作品可按开发阶段、技术栈筛选。 | `/admin/projects`、`/admin/tools` 支持草稿、修改、上下线、回收和恢复。项目阶段与发布状态独立；工具目录另有公开或私密属性。 |
 | 媒体 `media` | `GET /media/{id}` 返回已就绪的公开文件；登录的所有者也可读取自己的已就绪私密文件。 | `GET /admin/media` 分页，`POST /admin/media` 用 multipart 的 `file` 字段上传；`PUT /admin/media/{id}/visibility` 改可见性，`DELETE /admin/media/{id}` 删除。 |
 | 身份 `identity` | 访客公开阅读无需登录。 | `POST /admin/session` 登录，`GET /admin/session` 查询当前身份，`DELETE /admin/session` 退出。会话使用服务端签发的 HttpOnly Cookie；后台请求核对账号启用状态和会话版本。 |
-| 配置 `settings` | `GET /settings` 读取站名、简介、网站时区与每页条数。 | `GET /admin/settings` 查看配置；`PUT /admin/settings/{key}` 按键校验并保存。每页条数支持 1–100，站点时区使用有效时区名称。 |
+| 配置 `settings` | `GET /settings` 读取站名、简介、网站时区与每页条数。 | `GET /admin/settings` 查看配置，`PUT /admin/settings/{key}` 按键保存。每页条数支持 1–100，站点时区使用有效时区名称。设置页用 `GET /admin/settings/storage-providers` 读取本次部署已启用的存储方式。 |
 
 管理端写请求（含登录与上传）须同源，并带 `X-Blog-Request: 1`。写作台自动附上。非法输入返回 400，未登录管理请求返回 401，未通过来源校验的请求返回 403，版本冲突返回 409。私密、草稿、下线、回收站和缺失的文章在公开详情接口统一返回 404。
+
+### 前端接入
+
+本地默认后端地址为 `http://127.0.0.1:8091`。浏览器使用相对 URL。若开发服务器另开端口，把 `/api` 和 `/media` 都代理至后端，保持浏览器的 Origin 与后端识别的请求协议、Host、端口一致。打开写作台先调 `GET /api/v1/admin/session`，收到 401 就显示登录页。登录成功后由浏览器自动携带 HttpOnly 会话 Cookie。
+
+| 界面 | 调用顺序与字段 |
+|---|---|
+| 首页与文章列表 | 先读 `GET /api/v1/settings`。接口分页默认 `page=1&size=20`，跟随站点设置时显式传 `size=page_size`。文章按 `type`、`categoryId`、`tag`、`keyword` 筛选。分类接口的 `data` 是数组。 |
+| 文章详情与关于我 | 用列表的 `slug` 取公开详情，渲染 `bodyMarkdown`。默认列表省略独立页，关于我用 `GET /api/v1/articles/about`。Markdown 渲染关闭原始 HTML。 |
+| 作品与工具 | 作品详情取 `/api/v1/projects/{slug}`。工具详情取 `/api/v1/tools/{slug}`，“进入工具”按钮使用响应中的 `entryUrl`。作品和工具的管理端都用数字 `id`。 |
+| 媒体选择器 | 用 `FormData` 的 `file` 字段上传，单文件上限 25 MB，由浏览器生成 multipart 的 Content-Type。取返回的 `id` 填入 `coverMediaId` 或 `iconMediaId`，正文插入 `![说明](/media/{id})`。文件默认私密，需要公开展示时先改媒体可见性。 |
+| 站点设置 | 同时读取 `/api/v1/admin/settings` 和 `/api/v1/admin/settings/storage-providers` 生成表单。保存每页条数发送 `{"value":12}`；时区等文本键发送字符串。 |
+
+下面的请求函数适用于 JSON 业务接口。页面显示文件时直接使用 `/media/{id}` 作为图片地址或下载链接。
+
+```js
+async function api(path, { method = 'GET', body } = {}) {
+  const headers = { Accept: 'application/json' };
+  const multipart = body instanceof FormData;
+  if (method !== 'GET' && path.startsWith('/admin/')) headers['X-Blog-Request'] = '1';
+  if (body !== undefined && !multipart) headers['Content-Type'] = 'application/json';
+
+  const response = await fetch('/api/v1' + path, {
+    method, headers, credentials: 'same-origin',
+    body: body === undefined || multipart ? body : JSON.stringify(body)
+  });
+  const result = await response.json().catch(() => null);
+  if (!response.ok || result?.code !== '0000') {
+    throw Object.assign(new Error(result?.info || `请求失败（HTTP ${response.status}）`),
+      { status: response.status, code: result?.code });
+  }
+  return result.data;
+}
+```
+
+**文章编辑器示例。** 以下操作由对应的用户动作触发。输入时仅对草稿执行自动保存；点击发布时，先等待当前保存结束，再用服务端返回的版本发布。
+
+```js
+// 登录表单提交。username、password 来自用户输入。
+await api('/admin/session', { method: 'POST', body: { username, password } });
+
+// 首次保存新稿。后端会分配 id、slug 和 version。
+let article = await api('/admin/articles', { method: 'POST', body: {} });
+const editable = {
+  slug: article.slug, articleType: 'TECH', title: '我的第一篇文章',
+  summary: null, bodyMarkdown: '## 开始写作', categoryId: null,
+  coverMediaId: null, tags: [], visibility: 'PUBLIC', contentDate: null, featuredRank: null
+};
+article = await api(`/admin/articles/${article.id}/autosave`, {
+  method: 'PUT', body: { ...editable, version: article.version }
+});
+article = await api(`/admin/articles/${article.id}/publish`, {
+  method: 'POST', body: { version: article.version }
+});
+```
+
+编辑已有文章、作品或工具时，用管理详情回填**全部可编辑字段**。普通保存与文章自动保存都提交完整表单，省略字段可能清空旧值或恢复默认值。已发布文章点“保存修改”时调用 `PUT /admin/articles/{id}`。作品发布后可见；文章和工具还要满足 `visibility=PUBLIC`。回收后从 `inTrash=true` 列表读取，恢复时提交该记录的最新版本。
+
+| 响应 | 界面处理 |
+|---|---|
+| 400 / `0002` | 显示 `info` 并保留表单。公开发布引用私密媒体或未启用存储的文件时，修正引用后可继续提交。 |
+| 401 / `0401`，403 / `0403` | 401 引导登录；403 检查同源代理和写请求头。 |
+| 404 / `0404` | 访客显示“内容暂不可见”，覆盖隐藏内容与不存在两种情况。 |
+| 409 / `0409` | 编辑版本或状态冲突时保留输入，重读管理详情后核对修改。名称重复、媒体仍被引用也返回 409，按当前操作展示 `info`。 |
+| 413 / `0413` | 提示重新选择 25 MB 以内的文件。 |
 
 ## 写作与媒体的一致性
 
@@ -58,6 +125,20 @@ Windows 下在项目根目录运行[启动脚本](start-local.ps1)。第一次�
 本工程内，`app → trigger + infrastructure`，`trigger → api + domain + types`，`infrastructure → domain`，`domain → types`，`api` 为独立契约模块。
 
 以公开文章详情为例，[IPublicArticleService](blog-api/src/main/java/daoha/top/api/IPublicArticleService.java) 定义对外方法，[PublicArticleController](blog-trigger/src/main/java/daoha/top/trigger/http/PublicArticleController.java) 实现该契约。[ArticleQueryService](blog-domain/src/main/java/daoha/top/domain/content/service/query/ArticleQueryService.java) 通过领域内的 [IArticleRepository](blog-domain/src/main/java/daoha/top/domain/content/adapter/repository/IArticleRepository.java) 查询；运行时注入 [ArticleRepository](blog-infrastructure/src/main/java/daoha/top/infrastructure/adapter/repository/ArticleRepository.java)，由它调用 [IArticleDao](blog-infrastructure/src/main/java/daoha/top/infrastructure/dao/IArticleDao.java) 及[文章 Mapper XML](blog-app/src/main/resources/mybatis/mapper/article_mapper.xml)。数据库 JSON 和 UTC 时间的转换集中在仓储实现。更换数据库时，应同时核对约束、行锁与时间语义。
+
+### 如何扩展发布与存储
+
+[PublicationRuleFactory](blog-domain/src/main/java/daoha/top/domain/publication/service/factory/PublicationRuleFactory.java) 负责装配文章、作品和工具的发布规则。三个领域模型分别定义自己的发布条件，例如文章需要标题、工具需要可访问的入口。保存时按顺序检查发布必填项、领域关联和媒体。新增三类内容共用的发布要求时，在工厂的发布分支加入规则；仅针对工具的要求放在工具模型内。下表中的动作针对已保存的版本。
+
+| 动作 | 进入仓储条件更新之前 |
+|---|---|
+| 发布、恢复已发布内容 | 验证原状态允许此次动作，检查发布必填项及媒体。向访客公开时，引用的媒体也须公开，并且所在的存储方式已经启用。 |
+| 恢复草稿或已下线内容 | 验证记录在回收站，复核媒体归属和就绪状态，允许保留草稿中的私密引用。 |
+| 下线、移入回收站 | 验证状态转换。即使先前引用的文件已失效，站主仍能撤下内容。 |
+
+存储方式通过 [IFileStore](blog-domain/src/main/java/daoha/top/domain/media/adapter/port/IFileStore.java) 扩展。接入 COS 等库表已支持的存储类型时，在基础设施层提供实现，声明存储代码、展示名、分配新位置和读写删除行为，并在配置就绪时启用。应用启动时将实现交给 [FileStoreFactory](blog-domain/src/main/java/daoha/top/domain/media/service/factory/FileStoreFactory.java)，同一代码重复注册会导致启动失败。设置页和配置校验从工厂读取同一清单。切换默认方式只影响新上传，已有文件按每行记录的存储类型、桶和对象键读取或删除。
+
+现有数据库允许 `LOCAL`、`COS` 和 `ALIYUN_OSS`。增加其他存储代码时，需要一并迁移 MySQL 中的 `validate_media_asset` 校验。
 
 ## 回归验证
 
