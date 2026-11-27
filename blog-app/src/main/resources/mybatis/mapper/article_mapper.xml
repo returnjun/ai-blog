@@ -142,6 +142,7 @@
 
     <update id="publish">
         UPDATE article SET status = 'PUBLISHED', published_at = COALESCE(published_at, UTC_TIMESTAMP(6)),
+                           comments_open = COALESCE(comments_open, article_type IN ('TECH', 'LIFE')),
                            version = version + 1
         WHERE <include refid="ownedVersion"/> AND deleted_at IS NULL AND status IN ('DRAFT', 'OFFLINE')
     </update>

@@ -1,0 +1,57 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="daoha.top.infrastructure.dao.IReaderAccountDao">
+    <!-- 注册重试只取得既有账户的行锁，不覆盖资料和状态。 -->
+    <insert id="ensurePending">
+        INSERT INTO reader_account (email, status) VALUES (#{email}, 'PENDING')
+        ON DUPLICATE KEY UPDATE id = id
+    </insert>
+    <select id="lock" resultType="daoha.top.infrastructure.dao.po.ReaderAccountPO" flushCache="true" useCache="false">
+        SELECT id, email, nickname, status, password_hash AS passwordHash
+        FROM reader_account WHERE email = #{email} FOR UPDATE
+    </select>
+    <insert id="replaceChallenge">
+        INSERT INTO reader_challenge (reader_id, purpose, code_hash, expires_at)
+        VALUES (#{id}, #{purpose}, #{hash}, UTC_TIMESTAMP(6) + INTERVAL 15 MINUTE)
+        ON DUPLICATE KEY UPDATE code_hash = #{hash}, expires_at = UTC_TIMESTAMP(6) + INTERVAL 15 MINUTE
+    </insert>
+    <delete id="consume">
+        DELETE FROM reader_challenge WHERE reader_id = #{id} AND purpose = #{purpose}
+        AND code_hash = #{hash} AND expires_at &gt; UTC_TIMESTAMP(6)
+    </delete>
+    <update id="activate">
+        UPDATE reader_account SET status = 'ACTIVE', nickname = #{nickname}, password_hash = #{hash}
+        WHERE id = #{id} AND status = 'PENDING'
+    </update>
+    <update id="changePassword">
+        UPDATE reader_account SET password_hash = #{hash} WHERE id = #{id} AND status = 'ACTIVE'
+    </update>
+    <delete id="deleteSessions">DELETE FROM reader_session WHERE reader_id = #{id}</delete>
+    <delete id="pruneExpired">
+        DELETE FROM reader_session WHERE reader_id = #{id} AND expires_at &lt;= UTC_TIMESTAMP(6)
+    </delete>
+    <insert id="insertSession">
+        INSERT INTO reader_session (reader_id, token_hash, account_revision, expires_at)
+        SELECT id, #{hash}, updated_at, UTC_TIMESTAMP(6) + INTERVAL 7 DAY
+        FROM reader_account WHERE id = #{id} AND status = 'ACTIVE'
+    </insert>
+    <select id="findSession" resultType="daoha.top.infrastructure.dao.po.ReaderAccountPO" useCache="false">
+        SELECT r.id, r.email, r.nickname FROM reader_session s JOIN reader_account r ON r.id = s.reader_id
+        WHERE s.token_hash = #{hash} AND s.expires_at &gt; UTC_TIMESTAMP(6)
+        AND r.status = 'ACTIVE' AND r.updated_at = s.account_revision
+    </select>
+    <delete id="revokeSession">DELETE FROM reader_session WHERE token_hash = #{hash}</delete>
+    <select id="findVerified" resultType="daoha.top.infrastructure.dao.po.ReaderAccountPO">
+        SELECT id, nickname, email, status FROM reader_account
+        WHERE email = #{email} AND status IN ('ACTIVE', 'DISABLED')
+    </select>
+    <!-- 与登录、重设密码共用读者行锁，未验证行永远无法通过管理端激活。 -->
+    <select id="lockVerified" resultType="daoha.top.infrastructure.dao.po.ReaderAccountPO" useCache="false" flushCache="true">
+        SELECT id, nickname, email, status FROM reader_account
+        WHERE id = #{id} AND status IN ('ACTIVE', 'DISABLED') FOR UPDATE
+    </select>
+    <update id="setStatus">
+        UPDATE reader_account SET status = #{status} WHERE id = #{id} AND status IN ('ACTIVE', 'DISABLED')
+    </update>
+    <delete id="deleteChallenges">DELETE FROM reader_challenge WHERE reader_id = #{id}</delete>
+</mapper>

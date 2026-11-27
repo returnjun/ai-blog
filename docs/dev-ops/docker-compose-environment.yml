@@ -14,7 +14,8 @@ services:
       - "13306:3306"
     volumes:
       - ./mysql/my.cnf:/etc/mysql/conf.d/mysql.cnf:ro
-      - ./mysql/sql:/docker-entrypoint-initdb.d
+      - ./mysql/sql:/opt/personal-site/sql:ro
+      - ./mysql/init.sql:/docker-entrypoint-initdb.d/01-personal-site.sql:ro
     healthcheck:
       test: [ "CMD", "mysqladmin" ,"ping", "-h", "localhost" ]
       interval: 5s

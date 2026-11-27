@@ -1,6 +1,6 @@
 ﻿<#
 .SYNOPSIS
-    打包并在本机启动个人网站。首次创建站主账号时加 -BootstrapAdmin。
+    打包并在本机启动个人网站后端。首次创建站主账号时加 -BootstrapAdmin。
 .EXAMPLE
     .\start-local.ps1 -BootstrapAdmin
 .EXAMPLE
@@ -101,7 +101,7 @@ try {
     if (!(Test-Path -LiteralPath (Join-Path $env:JAVA_HOME 'bin\javac.exe'))) { throw '需要完整 Java 17 JDK 进行编译。' }
 
     $mavenCmd = Find-Maven $Maven
-    & $mavenCmd -pl blog-app -am '-DskipTests' package
+    & $mavenCmd -pl blog-app -am '-DskipTests' clean package
     if ($LASTEXITCODE -ne 0) { throw "Maven 打包失败，退出码 $LASTEXITCODE。" }
     $jar = Join-Path $PSScriptRoot 'blog-app\target\blog-app.jar'
     if (!(Test-Path -LiteralPath $jar -PathType Leaf)) { throw '打包结束后未找到 blog-app.jar。' }
@@ -121,8 +121,8 @@ try {
         [Environment]::SetEnvironmentVariable('PERSONAL_SITE_ADMIN_USERNAME', $null, 'Process')
         [Environment]::SetEnvironmentVariable('PERSONAL_SITE_ADMIN_PASSWORD', $null, 'Process')
     }
-    Write-Host "本地首页 http://127.0.0.1:$Port/  后台 http://127.0.0.1:$Port/admin/index.html"
-    Write-Host '应用启动完成后可访问。按 Ctrl+C 停止。'
+    Write-Host "后端站点设置接口 http://127.0.0.1:$Port/api/v1/settings"
+    Write-Host '独立前端请在 blog-front 目录运行 npm start。按 Ctrl+C 停止后端。'
     & $java '-Dfile.encoding=UTF-8' -jar $jar "--server.port=$Port" '--server.address=127.0.0.1' '--spring.profiles.active=dev'
     if ($LASTEXITCODE -ne 0) { throw "应用退出，退出码 $LASTEXITCODE。" }
 } finally {

@@ -1,4 +1,5 @@
 target/
+/config/application-dev.properties
 /data/uploads/
 /data/log/
 /blog-app/data/uploads/

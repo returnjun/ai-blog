@@ -3,12 +3,29 @@ spring:
     name: blog-app
   profiles:
     active: dev
+  web:
+    resources:
+      add-mappings: false
+  mail:
+    properties:
+      # 邮件投递位于验证码事务中，限制远程 SMTP 等待时间。
+      "[mail.smtp.connectiontimeout]": 5000
+      "[mail.smtp.timeout]": 5000
+      "[mail.smtp.writetimeout]": 5000
+      "[mail.smtps.connectiontimeout]": 5000
+      "[mail.smtps.timeout]": 5000
+      "[mail.smtps.writetimeout]": 5000
   servlet:
     multipart:
       max-file-size: 25MB
       max-request-size: 26MB
 
 server:
+  forward-headers-strategy: native
+  tomcat:
+    remoteip:
+      # 本机前端代理丢弃传入的转发头，再根据真实 TCP 对端重建来源。
+      internal-proxies: '127\.0\.0\.1|::1|0:0:0:0:0:0:0:1'
   servlet:
     session:
       tracking-modes: cookie
@@ -19,6 +36,9 @@ server:
 # 由应用模块加载基础设施层 DAO 对应的 SQL。
 personal-site:
   upload-dir: ${PERSONAL_SITE_UPLOAD_DIR:./data/uploads}
+  reader:
+    mail-from: ${PERSONAL_SITE_READER_MAIL_FROM:}
+    secure-cookie: ${PERSONAL_SITE_READER_SECURE_COOKIE:false}
 
 mybatis:
   mapper-locations: classpath:/mybatis/mapper/*_mapper.xml

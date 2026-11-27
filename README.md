@@ -1,10 +1,12 @@
 # 个人网站
 
-一个 Java 17 / Spring Boot 模块化单体。访客可以阅读文章、查看作品与工具目录；站主在同一网站的写作台编辑内容、管理媒体与配置。前端直接调用同源 HTTP 接口，MyBatis 连接 MySQL，正文在浏览器中使用随应用打包的 markdown-it 渲染。页面入口见[公开网站](blog-app/src/main/resources/static/index.html)和[写作台](blog-app/src/main/resources/static/admin/index.html)。
+这是个人网站的 Java 17 / Spring Boot 后端。MyBatis 从 MySQL 读取文章、作品、工具和站点设置。浏览器中的访客网站和站主写作台由相邻的 [blog-front 前端项目](../blog-front/README.md) 提供，使用同源 HTTP 接口读取内容、写作和管理媒体。
 
 ## 本地启动
 
-需要 JDK 17、Maven（推荐 3.9.x）和可连接的 MySQL。开发配置使用 `127.0.0.1:3306/personal_site`；初始化方案在 MySQL 8.0.13 上验证。首次建新库时按顺序执行[建库脚本](docs/dev-ops/mysql/sql/00_create_personal_site.sql)与[七表初始化脚本](docs/dev-ops/mysql/sql/personal_site_v1_7_tables.sql)。已有本项目库可直接启动。初始化脚本写入五项站点配置，同名对象会报错。
+需要 JDK 17、Maven（推荐 3.9.x）和 MySQL。开发环境使用 `127.0.0.1:3306/personal_site`。新库依次执行[建库](docs/dev-ops/mysql/sql/00_create_personal_site.sql)、[基础七表](docs/dev-ops/mysql/sql/personal_site_v1_7_tables.sql)、[读者与评论](docs/dev-ops/mysql/sql/02_reader_discussion.sql)、[阅读统计](docs/dev-ops/mysql/sql/03_reading_metrics.sql)。已有库按顺序补齐尚未执行的迁移，每个脚本只运行一次。升级时暂停写入。历史文章保留并默认关闭新留言，可在文章编辑页逐篇开启。Docker 新数据卷按同一顺序初始化。
+
+本地站主建好后，可选用[2025 年下半年阅读归档](docs/dev-ops/mysql/sql/personal_site_archive_2025_h2.sql)填充首页、作品集和工具目录。脚本默认使用 `admin`，可在同一数据库连接中设置 `@archive_owner_login` 指定已有站主。重复执行会按网址标识跳过已导入的内容。
 
 Windows 下在项目根目录运行[启动脚本](start-local.ps1)。第一次创建站主账号时使用：
 
@@ -12,7 +14,11 @@ Windows 下在项目根目录运行[启动脚本](start-local.ps1)。第一次�
 .\start-local.ps1 -BootstrapAdmin
 ```
 
-脚本会在缺少配置时提示输入数据库密码及首次建号凭据，密码输入隐藏。首次建号只在管理员表为空时进行，登录名统一为小写，密码至少 12 个字符且 UTF-8 长度最多 72 字节。后续运行 `.\start-local.ps1`，打开[网站首页](http://127.0.0.1:8091/)或[写作台](http://127.0.0.1:8091/admin/)。用 `-Port` 切换本次监听端口，按 Ctrl+C 停止前台运行的服务。
+脚本会在缺少配置时提示输入数据库密码及首次建号凭据，密码输入隐藏。首次建号只在管理员表为空时进行，登录名统一为小写，密码至少 12 个字符且 UTF-8 长度最多 72 字节。后续运行 `.\start-local.ps1`，打开[公开站点设置接口](http://127.0.0.1:8091/api/v1/settings)确认后端可用。另在相邻的 `blog-front` 目录运行 `npm start`，从[前端首页](http://127.0.0.1:5173/)进入网站与写作台。用 `-Port` 切换本次监听端口，按 Ctrl+C 停止前台运行的服务。
+
+在 IDEA 中直接运行 `daoha.top.Application` 时，将工作目录设为项目根目录。可以在运行配置的环境变量中设置 `PERSONAL_SITE_DB_PASSWORD`，也可以将 `PERSONAL_SITE_DB_PASSWORD=本机MySQL密码` 写入根目录下的 `config/application-dev.properties`。此文件仅用于本机开发，Git 会忽略它。修改后重新运行应用即可生效。
+
+已有工作区如曾打包过后端内置网页，升级时可先保存所需的 `target/` 验收记录，停止旧服务后执行一次 `mvn -pl blog-app -am clean package -DskipTests`。Maven 会从当前源码重新生成资源与应用包。
 
 | 环境变量 | 用途 |
 |---|---|
@@ -22,9 +28,9 @@ Windows 下在项目根目录运行[启动脚本](start-local.ps1)。第一次�
 
 ## 页面与接口
 
-前端联调使用 [OpenAPI 3.0.3 接口文档](docs/api/openapi.yaml)。将该文件导入 Apifox、Postman 或本地 Swagger 工具即可查看 39 个操作的参数、请求体、返回字段及错误。下面的路径对照和写作示例可用于开发第一个页面。
+前端联调使用 [OpenAPI 3.0.3 接口文档](docs/api/openapi.yaml)。将该文件导入 Apifox、Postman 或本地 Swagger 工具即可查看参数、请求体、返回字段及错误。
 
-公开页面有 `/`、`/articles`、`/articles/{slug}`、`/projects`、`/projects/{slug}`、`/tools`、`/catalog/tools/{slug}` 和 `/about`。“关于我”读取 slug 为 `about` 的公开独立页面。工具目录详情中的访问入口可以指向独立工具。Markdown 正文支持本地媒体地址 `/media/{id}`，浏览器渲染时关闭原始 HTML。
+独立前端的公开页面有 `/`、`/articles`、`/articles/{slug}`、`/projects`、`/projects/{slug}`、`/tools`、`/catalog/tools/{slug}` 和 `/about`。“关于我”读取 slug 为 `about` 的公开独立页面。工具目录详情中的访问入口可以指向独立工具。Markdown 正文支持本地媒体地址 `/media/{id}`，浏览器渲染时关闭原始 HTML。
 
 以下业务接口以 `/api/v1` 为前缀，文件字节独立从 `/media/{id}` 读取。JSON 响应使用 `{code, info, data}`；分页数据使用 `{items, total}`，分类列表直接返回数组。
 
@@ -34,9 +40,39 @@ Windows 下在项目根目录运行[启动脚本](start-local.ps1)。第一次�
 | 展示 `showcase` | `GET /projects`、`GET /tools` 及各自的 `/{slug}` 详情。作品可按开发阶段、技术栈筛选。 | `/admin/projects`、`/admin/tools` 支持草稿、修改、上下线、回收和恢复。项目阶段与发布状态独立；工具目录另有公开或私密属性。 |
 | 媒体 `media` | `GET /media/{id}` 返回已就绪的公开文件；登录的所有者也可读取自己的已就绪私密文件。 | `GET /admin/media` 分页，`POST /admin/media` 用 multipart 的 `file` 字段上传；`PUT /admin/media/{id}/visibility` 改可见性，`DELETE /admin/media/{id}` 删除。 |
 | 身份 `identity` | 访客公开阅读无需登录。 | `POST /admin/session` 登录，`GET /admin/session` 查询当前身份，`DELETE /admin/session` 退出。会话使用服务端签发的 HttpOnly Cookie；后台请求核对账号启用状态和会话版本。 |
+| 读者 `identity` | `/reader/registration` 发邮箱验证码，`/reader/verification` 设置昵称和密码。`/reader/session` 登录、查看或退出，`/reader/password/forgot` 和 `/reader/password/reset` 用于找回密码。 | 评论管理页按邮箱查询已验证读者，可停用或恢复账号。读者 Cookie 和站主 Cookie 单独撤销。 |
+| 评论 `discussion` | `GET /articles/{slug}/comments` 读取已公开留言。登录后在 `/reader/articles/{slug}/comments` 查看本人记录、发表纯文本评论，通过 `DELETE /reader/comments/{id}` 撤回。分页参数为 `page` 和 `pageSize`。 | `/admin/comments` 查看审核队列，`PUT /admin/comments/{id}/status` 通过、驳回或隐藏；文章编辑页通过 `/admin/articles/{id}/comments/settings` 开关新评论。 |
+| 统计 `analytics` | `GET /analytics/articles/{slug}` 查询累计阅读量、本文在线和全站在线；`GET /analytics/site` 只查询全站在线。访客页面展示成功后向 `/analytics/visit` 或 `/analytics/heartbeat` 上报。 | 写作台预览不触发上报。 |
 | 配置 `settings` | `GET /settings` 读取站名、简介、网站时区与每页条数。 | `GET /admin/settings` 查看配置，`PUT /admin/settings/{key}` 按键保存。每页条数支持 1–100，站点时区使用有效时区名称。设置页用 `GET /admin/settings/storage-providers` 读取本次部署已启用的存储方式。 |
 
-管理端写请求（含登录与上传）须同源，并带 `X-Blog-Request: 1`。写作台自动附上。非法输入返回 400，未登录管理请求返回 401，未通过来源校验的请求返回 403，版本冲突返回 409。私密、草稿、下线、回收站和缺失的文章在公开详情接口统一返回 404。
+读者和站主写请求（含注册、登录、上传）须同源，并带 `X-Blog-Request: 1`。非法输入返回 400，未登录返回 401，来源校验失败返回 403，状态冲突返回 409，限频返回 429。文章改为私密、下线或回收后，公开详情及评论接口统一返回 404。关闭新评论时仍可阅读已审核的留言。新技术、生活文章首次发布默认开启评论，日记与独立页默认关闭，站主可以明确覆盖。
+
+### 阅读量与在线人数
+
+阅读量从启用统计时起累计。在公开的技术、生活或日记正文实际显示后，同一浏览器对同一篇文章每 30 分钟最多计入一次。时间窗从上次计入时开始；刷新、同浏览器的其他标签页和普通心跳不会延后窗口。文章改名保留累计量，转私密、下线或进入回收站后，公开统计接口返回 404。
+
+可见的前台页面每 30 秒发送一次心跳。本文和全站在线分别统计最近 90 秒内活跃的不同浏览器，访客无需登录。独立页面、首页和目录参与全站在线。不同设备或浏览器会分别计数。浏览器禁止本站存储时，页面仍可读取统计快照。站主与读者的账号页、后台、单独读取详情 API 都不会产生浏览记录。
+
+统计写请求使用同源 `X-Blog-Request: 1`。浏览器持有随机 UUID，服务端保存其摘要，短期去重和在线记录到期后定期清理。累计数独立存放，文章内容的修改时间和版本号不受影响。
+
+### 读者注册与发信
+
+读者从前端 `/reader` 注册和登录。验证码通过 SMTP 投递，15 分钟内有效，可以重发。重置密码或停用账号会撤销已有读者会话。评论默认待审核，站主从 `/admin/comments` 处理。单个读者每分钟最多提交 5 条，撤回同样占用当分钟额度。
+
+发信配置可以写入本机已忽略的 `config/application-dev.properties`，或由部署环境注入。下例用于要求 STARTTLS 的 SMTP 服务，服务器、端口、账号、授权码和获准的发件地址须替换成服务商给出的值。
+
+```properties
+spring.mail.host=smtp.example.com
+spring.mail.port=587
+spring.mail.username=your-mailbox@example.com
+spring.mail.password=<邮箱服务商发放的 SMTP 凭据>
+spring.mail.properties.mail.smtp.auth=true
+spring.mail.properties.mail.smtp.starttls.enable=true
+spring.mail.properties.mail.smtp.starttls.required=true
+personal-site.reader.mail-from=your-mailbox@example.com
+```
+
+未配置可投递的 SMTP 时，需要实际发信的请求会返回 503。对外部署使用 HTTPS，并在 TLS 终止代理之后设置 `PERSONAL_SITE_READER_SECURE_COOKIE=true`。应用默认仅信任回环代理提供的客户端地址；当前独立前端按 TCP 客户端地址重建转发头。部署为其他拓扑时应让入口代理清理外部转发头，并在 Tomcat 中配置实际受信任的代理地址。
 
 ### 前端接入
 
@@ -56,7 +92,7 @@ Windows 下在项目根目录运行[启动脚本](start-local.ps1)。第一次�
 async function api(path, { method = 'GET', body } = {}) {
   const headers = { Accept: 'application/json' };
   const multipart = body instanceof FormData;
-  if (method !== 'GET' && path.startsWith('/admin/')) headers['X-Blog-Request'] = '1';
+  if (method !== 'GET' && method !== 'HEAD') headers['X-Blog-Request'] = '1';
   if (body !== undefined && !multipart) headers['Content-Type'] = 'application/json';
 
   const response = await fetch('/api/v1' + path, {
@@ -119,7 +155,7 @@ article = await api(`/admin/articles/${article.id}/publish`, {
 | `blog-trigger` | [trigger/http](blog-trigger/src/main/java/daoha/top/trigger/http) | Controller 实现 API 接口，绑定 HTTP 路由，取得可信登录身份，转换响应。 |
 | `blog-domain` | [domain](blog-domain/src/main/java/daoha/top/domain) 下各业务的 `service`、`model`、`adapter/repository`、`adapter/port` | 维护业务规则和事务，定义所需仓储与外部能力。 |
 | `blog-infrastructure` | [adapter/repository](blog-infrastructure/src/main/java/daoha/top/infrastructure/adapter/repository)、[dao](blog-infrastructure/src/main/java/daoha/top/infrastructure/dao)、[dao/po](blog-infrastructure/src/main/java/daoha/top/infrastructure/dao/po)、`adapter/port` | 仓储实现调用 DAO，转换 PO 与领域模型；存储和密码哈希由适配器实现。 |
-| `blog-app` | 启动类、[Mapper XML](blog-app/src/main/resources/mybatis/mapper)、环境配置、页面及集成测试 | 装配模块、加载 SQL 与静态资源。 |
+| `blog-app` | 启动类、[Mapper XML](blog-app/src/main/resources/mybatis/mapper)、环境配置及集成测试 | 装配 HTTP 服务、存储和数据库访问模块。 |
 | `blog-types` | `types/enums`、`types/exception`、`types/model` | 提供共享响应码、业务异常和分页结果。 |
 
 本工程内，`app → trigger + infrastructure`，`trigger → api + domain + types`，`infrastructure → domain`，`domain → types`，`api` 为独立契约模块。
@@ -142,7 +178,7 @@ article = await api(`/admin/articles/${article.id}/publish`, {
 
 ## 回归验证
 
-在独立 MySQL 测试实例中初始化相同的七表结构。原始脚本固定使用 `personal_site`；若在同一实例另建测试库，准备测试副本时把建库语句和建表脚本的 `USE` 指向同一个测试库，再将 `SPRING_DATASOURCE_URL` 指向该库。设置对应数据库凭据后，从项目根目录运行：
+在独立 MySQL 测试库执行基础七表、读者评论与阅读统计迁移。若与开发库位于同一实例，准备测试副本时把建库语句和基础脚本的 `USE` 指向测试库，在同一测试库运行两个迁移，然后将 `SPRING_DATASOURCE_URL` 指向该库。设置数据库凭据以及 `BLOG_TEST_INBOX_PYTHON`（Python 3.8–3.11 可执行文件路径）后运行。读者集成测试会打开临时回环 SMTP 端口，将真实邮件投递到本次测试的临时收件目录。
 
 ```powershell
 mvn -pl blog-app -am "-Dtest=*IT" "-Dsurefire.failIfNoSpecifiedTests=false" test

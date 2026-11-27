@@ -3,11 +3,14 @@ info:
   title: 个人网站 · 前端 HTTP 接口
   version: v1
   description: '按当前 Spring MVC 路由编写。访客可直接读取公开内容；管理员通过同源 Cookie 会话操作写作台。所有 JSON 成功响应的 code 均为字符串 0000，业务负载在 data。分页使用 items 与 total，媒体文件在
-    /media/{id} 返回原始字节。管理端写请求统一携带 X-Blog-Request: 1。每次保存使用最近一次成功响应中的 version。在同源页面或同源开发代理中联调后台。'
+    /media/{id} 返回原始字节。读者使用与管理员独立的登录 Cookie。读者、管理端和访客统计写请求统一携带 X-Blog-Request: 1。每次保存文章使用最近一次成功响应中的 version。通过同源页面或同源开发代理访问。'
 servers:
   - url: http://127.0.0.1:8091
     description: 本机默认服务，可替换为实际部署地址
 tags:
+  - name: 阅读统计
+  - name: 读者账号
+  - name: 文章评论
   - name: 身份与会话
   - name: 站点设置
   - name: 文章
@@ -16,6 +19,400 @@ tags:
   - name: 工具
   - name: 媒体
 paths:
+  /api/v1/analytics/site:
+    get:
+      operationId: getSitePresence
+      tags: [阅读统计]
+      summary: 获取全站在线人数
+      description: 统计过去 90 秒内在任一公开页面上报过的独立浏览器。仅查询，无需访客标识，也不会刷新在线时间。
+      security: []
+      responses:
+        '200':
+          description: 全站在线人数快照。
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [code, info, data]
+                properties:
+                  code: {type: string, enum: ['0000']}
+                  info: {type: string}
+                  data: {$ref: '#/components/schemas/SitePresence'}
+              example: {code: '0000', info: 成功, data: {siteOnline: 7}}
+  /api/v1/analytics/articles/{slug}:
+    get:
+      operationId: getArticleMetrics
+      tags: [阅读统计]
+      summary: 获取文章的阅读量和在线人数
+      description: 仅查询，未产生访问记录的文章阅读量为零。草稿、私密、下线、回收站、独立页面及不存在的文章均返回 404。
+      security: []
+      parameters:
+        - {$ref: '#/components/parameters/Slug'}
+      responses:
+        '200': {$ref: '#/components/responses/OkArticleMetrics'}
+        '400': {$ref: '#/components/responses/Error400'}
+        '404': {$ref: '#/components/responses/Error404'}
+  /api/v1/analytics/visit:
+    post:
+      operationId: recordArticleVisit
+      tags: [阅读统计]
+      summary: 记录一次公开文章访问并刷新在线时间
+      description: 正文在可见页面显示后上报。按文章和浏览器去重，距离上次成功计入满 30 分钟才能再加一次。重复上报仍刷新本文和全站在线时间。
+      security: []
+      parameters:
+        - {$ref: '#/components/parameters/WriteHeader'}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [visitorId, articleSlug]
+              properties:
+                visitorId: {$ref: '#/components/schemas/AnalyticsVisitorId'}
+                articleSlug: {$ref: '#/components/schemas/AnalyticsArticleSlug'}
+            example: {visitorId: '67ef4c17-bed4-48c8-ab42-89e306dda458', articleSlug: reading-notes}
+      responses:
+        '200': {$ref: '#/components/responses/OkArticleMetrics'}
+        '400': {$ref: '#/components/responses/Error400'}
+        '403': {$ref: '#/components/responses/Error403'}
+        '404': {$ref: '#/components/responses/Error404'}
+  /api/v1/analytics/heartbeat:
+    post:
+      operationId: updateVisitorPresence
+      tags: [阅读统计]
+      summary: 刷新当前浏览器的在线时间
+      description: 公开文章页携带 articleSlug，其他公开页面省略它。心跳只刷新在线时间。全站心跳返回的 viewCount 和 articleOnline 均为 0，siteOnline 为全站在线数。
+      security: []
+      parameters:
+        - {$ref: '#/components/parameters/WriteHeader'}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [visitorId]
+              properties:
+                visitorId: {$ref: '#/components/schemas/AnalyticsVisitorId'}
+                articleSlug: {$ref: '#/components/schemas/AnalyticsArticleSlug'}
+            examples:
+              site:
+                summary: 首页等公开页面
+                value: {visitorId: '67ef4c17-bed4-48c8-ab42-89e306dda458'}
+              article:
+                summary: 公开文章页
+                value: {visitorId: '67ef4c17-bed4-48c8-ab42-89e306dda458', articleSlug: reading-notes}
+      responses:
+        '200': {$ref: '#/components/responses/OkArticleMetrics'}
+        '400': {$ref: '#/components/responses/Error400'}
+        '403': {$ref: '#/components/responses/Error403'}
+        '404': {$ref: '#/components/responses/Error404'}
+  /api/v1/admin/readers:
+    get:
+      operationId: findAdminReaderByEmail
+      tags: [读者账号]
+      summary: 站主按邮箱查询已验证的读者
+      description: 规范化邮箱后精确查找，返回单条已启用或已停用的读者资料。
+      security: [{adminSession: []}]
+      parameters:
+        - name: email
+          in: query
+          required: true
+          schema: {type: string, format: email, maxLength: 254}
+      responses:
+        '200': {$ref: '#/components/responses/OkAdminReader'}
+        '400': {$ref: '#/components/responses/Error400'}
+        '401': {$ref: '#/components/responses/Error401'}
+        '403': {$ref: '#/components/responses/Error403'}
+        '404': {$ref: '#/components/responses/Error404'}
+  /api/v1/admin/readers/{id}/status:
+    put:
+      operationId: updateAdminReaderStatus
+      tags: [读者账号]
+      summary: 站主停用或重新启用已验证的读者账号
+      description: 仅接受已验证账号。停用后读者需要等待重新启用，并重新登录。
+      security: [{adminSession: []}]
+      parameters:
+        - {$ref: '#/components/parameters/Id'}
+        - {$ref: '#/components/parameters/WriteHeader'}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [status]
+              properties:
+                status: {$ref: '#/components/schemas/ManagedReaderStatus'}
+      responses:
+        '200': {$ref: '#/components/responses/OkAdminReader'}
+        '400': {$ref: '#/components/responses/Error400'}
+        '401': {$ref: '#/components/responses/Error401'}
+        '403': {$ref: '#/components/responses/Error403'}
+        '404': {$ref: '#/components/responses/Error404'}
+  /api/v1/reader/registration:
+    post:
+      operationId: requestReaderRegistration
+      tags: [读者账号]
+      summary: 请求读者注册验证码
+      description: 填写邮箱，若可注册则发送 15 分钟内有效的验证码。相同邮箱重复请求将替换旧码。
+      security: []
+      parameters:
+        - {$ref: '#/components/parameters/WriteHeader'}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/ReaderEmail'}
+      responses:
+        '200': {$ref: '#/components/responses/OkVoid'}
+        '400': {$ref: '#/components/responses/Error400'}
+        '403': {$ref: '#/components/responses/Error403'}
+        '429': {$ref: '#/components/responses/Error429'}
+        '503': {$ref: '#/components/responses/Error503'}
+  /api/v1/reader/verification:
+    post:
+      operationId: verifyReaderRegistration
+      tags: [读者账号]
+      summary: 验证邮箱并创建读者资料
+      description: 提交验证码、昵称与新密码，成功后再调用登录接口。
+      security: []
+      parameters:
+        - {$ref: '#/components/parameters/WriteHeader'}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/ReaderVerify'}
+      responses:
+        '200': {$ref: '#/components/responses/OkVoid'}
+        '400': {$ref: '#/components/responses/Error400'}
+        '403': {$ref: '#/components/responses/Error403'}
+        '429': {$ref: '#/components/responses/Error429'}
+  /api/v1/reader/session:
+    post:
+      operationId: loginReader
+      tags: [读者账号]
+      summary: 读者登录
+      description: 成功时签发独立的 HttpOnly、SameSite=Strict 读者 Cookie，路径为 /api/v1，有效期七天。
+      security: []
+      parameters:
+        - {$ref: '#/components/parameters/WriteHeader'}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/ReaderLogin'}
+      responses:
+        '200': {$ref: '#/components/responses/OkReaderLogin'}
+        '400': {$ref: '#/components/responses/Error400'}
+        '401': {$ref: '#/components/responses/Error401'}
+        '403': {$ref: '#/components/responses/Error403'}
+        '429': {$ref: '#/components/responses/Error429'}
+    get:
+      operationId: getReaderSession
+      tags: [读者账号]
+      summary: 读取当前读者资料
+      description: 读者会话失效或账号停用时返回 401。
+      security: [{readerSession: []}]
+      responses:
+        '200': {$ref: '#/components/responses/OkReaderProfile'}
+        '401': {$ref: '#/components/responses/Error401'}
+        '403': {$ref: '#/components/responses/Error403'}
+    delete:
+      operationId: logoutReader
+      tags: [读者账号]
+      summary: 退出读者登录
+      description: 撤销当前读者凭据并清除 Cookie；未登录也可调用，站主会话可继续使用。
+      security: [{}, {readerSession: []}]
+      parameters:
+        - {$ref: '#/components/parameters/WriteHeader'}
+      responses:
+        '200': {$ref: '#/components/responses/OkReaderLogout'}
+        '403': {$ref: '#/components/responses/Error403'}
+  /api/v1/reader/password/forgot:
+    post:
+      operationId: requestReaderReset
+      tags: [读者账号]
+      summary: 请求重设密码验证码
+      description: 有效读者邮箱会收到重置邮件。正常响应的提示一致。
+      security: []
+      parameters:
+        - {$ref: '#/components/parameters/WriteHeader'}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/ReaderEmail'}
+      responses:
+        '200': {$ref: '#/components/responses/OkVoid'}
+        '400': {$ref: '#/components/responses/Error400'}
+        '403': {$ref: '#/components/responses/Error403'}
+        '429': {$ref: '#/components/responses/Error429'}
+        '503': {$ref: '#/components/responses/Error503'}
+  /api/v1/reader/password/reset:
+    post:
+      operationId: resetReaderPassword
+      tags: [读者账号]
+      summary: 重设读者密码
+      description: 验证码仅可使用一次，成功后撤销该读者已有的全部登录凭据。
+      security: []
+      parameters:
+        - {$ref: '#/components/parameters/WriteHeader'}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/ReaderReset'}
+      responses:
+        '200': {$ref: '#/components/responses/OkVoid'}
+        '400': {$ref: '#/components/responses/Error400'}
+        '403': {$ref: '#/components/responses/Error403'}
+        '429': {$ref: '#/components/responses/Error429'}
+  /api/v1/articles/{slug}/comments:
+    get:
+      operationId: listPublicComments
+      tags: [文章评论]
+      summary: 分页阅读已公开评论
+      description: 仅返回已通过审核的记录，按评论 ID 倒序。公开文章关闭新留言后依然展示已有评论，私密、下线或回收时返回 404。
+      security: []
+      parameters:
+        - {$ref: '#/components/parameters/Slug'}
+        - {$ref: '#/components/parameters/Page'}
+        - {$ref: '#/components/parameters/CommentPageSize'}
+      responses:
+        '200': {$ref: '#/components/responses/OkCommentThread'}
+        '400': {$ref: '#/components/responses/Error400'}
+        '404': {$ref: '#/components/responses/Error404'}
+  /api/v1/reader/articles/{slug}/comments:
+    get:
+      operationId: listMyArticleComments
+      tags: [文章评论]
+      summary: 分页查看本人在当前文章的评论
+      description: 含本人待审、通过、驳回、隐藏的记录，不含已撤回记录。文章不可公开阅读时返回 404。
+      security: [{readerSession: []}]
+      parameters:
+        - {$ref: '#/components/parameters/Slug'}
+        - {$ref: '#/components/parameters/Page'}
+        - {$ref: '#/components/parameters/CommentPageSize'}
+      responses:
+        '200': {$ref: '#/components/responses/OkCommentThread'}
+        '400': {$ref: '#/components/responses/Error400'}
+        '401': {$ref: '#/components/responses/Error401'}
+        '403': {$ref: '#/components/responses/Error403'}
+        '404': {$ref: '#/components/responses/Error404'}
+    post:
+      operationId: submitArticleComment
+      tags: [文章评论]
+      summary: 发表纯文本评论
+      description: 作者取自读者会话，新评论进入 PENDING。每个读者一分钟最多成功提交五条，已撤回的也计入额度。
+      security: [{readerSession: []}]
+      parameters:
+        - {$ref: '#/components/parameters/Slug'}
+        - {$ref: '#/components/parameters/WriteHeader'}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/CommentWrite'}
+      responses:
+        '200': {$ref: '#/components/responses/OkArticleComment'}
+        '400': {$ref: '#/components/responses/Error400'}
+        '401': {$ref: '#/components/responses/Error401'}
+        '403': {$ref: '#/components/responses/Error403'}
+        '404': {$ref: '#/components/responses/Error404'}
+        '409': {$ref: '#/components/responses/Error409'}
+        '429': {$ref: '#/components/responses/CommentRate429'}
+  /api/v1/reader/comments/{id}:
+    delete:
+      operationId: withdrawReaderComment
+      tags: [文章评论]
+      summary: 撤回本人评论
+      description: 撤回后公开列表与本人列表均移除。不存在、非本人或已经撤回的记录返回 404。
+      security: [{readerSession: []}]
+      parameters:
+        - {$ref: '#/components/parameters/Id'}
+        - {$ref: '#/components/parameters/WriteHeader'}
+      responses:
+        '200': {$ref: '#/components/responses/OkVoid'}
+        '400': {$ref: '#/components/responses/Error400'}
+        '401': {$ref: '#/components/responses/Error401'}
+        '403': {$ref: '#/components/responses/Error403'}
+        '404': {$ref: '#/components/responses/Error404'}
+  /api/v1/admin/comments:
+    get:
+      operationId: listAdminComments
+      tags: [文章评论]
+      summary: 分页查询评论审核记录
+      description: 只返回本站主文章下指定状态的记录，默认待审核，按评论 ID 倒序。
+      security: [{adminSession: []}]
+      parameters:
+        - {$ref: '#/components/parameters/CommentQueueStatus'}
+        - {$ref: '#/components/parameters/Page'}
+        - {$ref: '#/components/parameters/CommentPageSize'}
+      responses:
+        '200': {$ref: '#/components/responses/OkAdminCommentPage'}
+        '400': {$ref: '#/components/responses/Error400'}
+        '401': {$ref: '#/components/responses/Error401'}
+        '403': {$ref: '#/components/responses/Error403'}
+  /api/v1/admin/comments/{id}/status:
+    put:
+      operationId: moderateComment
+      tags: [文章评论]
+      summary: 审核或隐藏评论
+      description: 待审评论可以通过或驳回，已通过的评论可以隐藏。重复提交同一审核结果视为成功。
+      security: [{adminSession: []}]
+      parameters:
+        - {$ref: '#/components/parameters/Id'}
+        - {$ref: '#/components/parameters/WriteHeader'}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/CommentModeration'}
+      responses:
+        '200': {$ref: '#/components/responses/OkVoid'}
+        '400': {$ref: '#/components/responses/Error400'}
+        '401': {$ref: '#/components/responses/Error401'}
+        '403': {$ref: '#/components/responses/Error403'}
+        '404': {$ref: '#/components/responses/Error404'}
+        '409': {$ref: '#/components/responses/Error409'}
+  /api/v1/admin/articles/{id}/comments/settings:
+    get:
+      operationId: getArticleCommentSettings
+      tags: [文章评论]
+      summary: 查看文章留言开关
+      description: 站主可读取自己未进入回收站的文章设置，包含草稿。
+      security: [{adminSession: []}]
+      parameters:
+        - {$ref: '#/components/parameters/Id'}
+      responses:
+        '200': {$ref: '#/components/responses/OkCommentSettings'}
+        '400': {$ref: '#/components/responses/Error400'}
+        '401': {$ref: '#/components/responses/Error401'}
+        '403': {$ref: '#/components/responses/Error403'}
+        '404': {$ref: '#/components/responses/Error404'}
+    put:
+      operationId: setArticleCommentSettings
+      tags: [文章评论]
+      summary: 设置文章是否接受新评论
+      description: 显式设置优先于文章类型默认值；关闭只停止新发，不影响原有公开评论。
+      security: [{adminSession: []}]
+      parameters:
+        - {$ref: '#/components/parameters/Id'}
+        - {$ref: '#/components/parameters/WriteHeader'}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/CommentSettings'}
+      responses:
+        '200': {$ref: '#/components/responses/OkCommentSettings'}
+        '400': {$ref: '#/components/responses/Error400'}
+        '401': {$ref: '#/components/responses/Error401'}
+        '403': {$ref: '#/components/responses/Error403'}
+        '404': {$ref: '#/components/responses/Error404'}
   /api/v1/admin/session:
     post:
       operationId: loginAdminSession
@@ -1133,6 +1530,11 @@ paths:
           $ref: '#/components/responses/Error409'
 components:
   securitySchemes:
+    readerSession:
+      type: apiKey
+      in: cookie
+      name: BLOG_READER
+      description: 由服务器签发。HttpOnly、SameSite=Strict，有效七天；HTTPS 或配置启用时附 Secure。
     adminSession:
       type: apiKey
       in: cookie
@@ -1180,10 +1582,20 @@ components:
         maxLength: 160
         pattern: ^[a-z0-9]+(?:-[a-z0-9]+)*$
       required: true
+    CommentPageSize:
+      name: pageSize
+      in: query
+      description: 评论分页每页条数。
+      schema: {type: integer, minimum: 1, maximum: 100, default: 20}
+    CommentQueueStatus:
+      name: status
+      in: query
+      description: 审核队列筛选，默认显示待审记录。
+      schema: {type: string, enum: [PENDING, APPROVED, REJECTED, HIDDEN, WITHDRAWN], default: PENDING}
     WriteHeader:
       name: X-Blog-Request
       in: header
-      description: 同源管理端写请求标记，包括登录、退出和上传。
+      description: 同源写请求的必传标记，覆盖读者、站主以及访客的阅读上报和心跳。
       schema:
         type: string
         enum:
@@ -1191,6 +1603,151 @@ components:
         example: '1'
       required: true
   responses:
+    OkArticleMetrics:
+      description: 当前文章阅读量、本文在线和全站在线快照。
+      content:
+        application/json:
+          schema:
+            type: object
+            required: [code, info, data]
+            properties:
+              code: {type: string, enum: ['0000']}
+              info: {type: string}
+              data: {$ref: '#/components/schemas/ArticleMetrics'}
+          example: {code: '0000', info: 成功, data: {viewCount: 42, articleOnline: 2, siteOnline: 7}}
+    OkAdminReader:
+      description: 供站主查看的已验证读者资料及其当前账号状态。
+      content:
+        application/json:
+          schema:
+            type: object
+            required: [code, info, data]
+            properties:
+              code: {type: string, enum: ['0000']}
+              info: {type: string}
+              data: {$ref: '#/components/schemas/ManagedReaderProfile'}
+    OkReaderLogin:
+      description: 读者登录成功，并签发读者 Cookie。
+      headers:
+        Set-Cookie:
+          description: 新签发的 BLOG_READER Cookie
+          schema: {type: string}
+      content:
+        application/json:
+          schema:
+            type: object
+            required: [code, info, data]
+            properties:
+              code: {type: string, enum: ['0000']}
+              info: {type: string}
+              data: {$ref: '#/components/schemas/ReaderProfile'}
+    OkReaderLogout:
+      description: 撤销读者会话并令读者 Cookie 过期。
+      headers:
+        Set-Cookie:
+          description: Max-Age=0 的 BLOG_READER Cookie
+          schema: {type: string}
+      content:
+        application/json:
+          schema:
+            type: object
+            required: [code, info, data]
+            properties:
+              code: {type: string, enum: ['0000']}
+              info: {type: string}
+              data: {type: object, nullable: true, enum: [null]}
+    OkReaderProfile:
+      description: 当前读者资料，仅本人可见。
+      content:
+        application/json:
+          schema:
+            type: object
+            required: [code, info, data]
+            properties:
+              code: {type: string, enum: ['0000']}
+              info: {type: string}
+              data: {$ref: '#/components/schemas/ReaderProfile'}
+    OkArticleComment:
+      description: 新创建的待审评论。
+      content:
+        application/json:
+          schema:
+            type: object
+            required: [code, info, data]
+            properties:
+              code: {type: string, enum: ['0000']}
+              info: {type: string}
+              data: {$ref: '#/components/schemas/ArticleComment'}
+    OkCommentThread:
+      description: 当前文章的评论开关、可见评论数量与当前页。
+      content:
+        application/json:
+          schema:
+            type: object
+            required: [code, info, data]
+            properties:
+              code: {type: string, enum: ['0000']}
+              info: {type: string}
+              data: {$ref: '#/components/schemas/CommentThread'}
+    OkAdminCommentPage:
+      description: 当前站主选定状态的评论分页。
+      content:
+        application/json:
+          schema:
+            type: object
+            required: [code, info, data]
+            properties:
+              code: {type: string, enum: ['0000']}
+              info: {type: string}
+              data: {$ref: '#/components/schemas/AdminCommentPage'}
+    OkCommentSettings:
+      description: 当前文章实际生效的开关。
+      content:
+        application/json:
+          schema:
+            type: object
+            required: [code, info, data]
+            properties:
+              code: {type: string, enum: ['0000']}
+              info: {type: string}
+              data: {$ref: '#/components/schemas/CommentSettings'}
+    Error429:
+      description: 读者身份操作过于频繁，请稍后再试。
+      content:
+        application/json:
+          schema:
+            type: object
+            required: [code, info, data]
+            properties:
+              code: {type: string, enum: ['0429']}
+              info: {type: string}
+              data: {type: object, nullable: true, enum: [null]}
+    CommentRate429:
+      description: 评论频率超过限制，稍后重试。
+      headers:
+        Retry-After:
+          description: 建议等待的秒数，此接口返回 60。
+          schema: {type: integer}
+      content:
+        application/json:
+          schema:
+            type: object
+            required: [code, info, data]
+            properties:
+              code: {type: string, enum: ['0429']}
+              info: {type: string}
+              data: {type: object, nullable: true, enum: [null]}
+    Error503:
+      description: 暂时无法投递验证邮件，请稍后再试。
+      content:
+        application/json:
+          schema:
+            type: object
+            required: [code, info, data]
+            properties:
+              code: {type: string, enum: ['0503']}
+              info: {type: string}
+              data: {type: object, nullable: true, enum: [null]}
     Error400:
       description: 请求参数无效。请求绑定错误也可能由 Spring 返回包含 status 等字段的错误对象。
       content:
@@ -1253,7 +1810,7 @@ components:
             info: 请先登录
             data: null
     Error403:
-      description: 来源或管理端写请求标记不符合要求
+      description: 来源或写请求标记不符合要求
       content:
         application/json:
           schema:
@@ -1276,7 +1833,7 @@ components:
                   - null
           example:
             code: '0403'
-            info: 请从同源管理页面发起请求
+            info: 请从本站页面发起请求
             data: null
     Error404:
       description: 资源不存在或当前访问者不可见
@@ -1887,6 +2444,129 @@ components:
               data:
                 $ref: '#/components/schemas/ToolAdmin'
   schemas:
+    AnalyticsVisitorId:
+      type: string
+      format: uuid
+      pattern: '^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-4[0-9a-fA-F]{3}-[89aAbB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}$'
+      description: 前端生成的匿名 UUID v4。同一浏览器跨刷新和标签页复用，供统计去重使用。
+    AnalyticsArticleSlug:
+      type: string
+      minLength: 1
+      maxLength: 160
+      pattern: '^[a-z0-9]+(?:-[a-z0-9]+)*$'
+      description: 当前已发布的公开技术、生活或日记文章的网址标识。
+    SitePresence:
+      type: object
+      required: [siteOnline]
+      properties:
+        siteOnline: {type: integer, format: int64, minimum: 0, description: 最近 90 秒内在全站任一公开页面活跃的独立浏览器数。}
+    ArticleMetrics:
+      allOf:
+        - {$ref: '#/components/schemas/SitePresence'}
+        - type: object
+          required: [viewCount, articleOnline]
+          properties:
+            viewCount: {type: integer, format: int64, minimum: 0, description: 自启用统计起该文章累计计入的阅读次数。}
+            articleOnline: {type: integer, format: int64, minimum: 0, description: 最近 90 秒内在本文上报过访问或心跳的独立浏览器数。}
+    ManagedReaderStatus:
+      type: string
+      enum: [ACTIVE, DISABLED]
+    ManagedReaderProfile:
+      allOf:
+        - {$ref: '#/components/schemas/ReaderProfile'}
+        - type: object
+          required: [status]
+          properties:
+            status: {$ref: '#/components/schemas/ManagedReaderStatus'}
+    ReaderEmail:
+      type: object
+      required: [email]
+      properties:
+        email: {type: string, format: email, maxLength: 254}
+    ReaderVerify:
+      type: object
+      required: [email, code, nickname, password]
+      properties:
+        email: {type: string, format: email, maxLength: 254}
+        code: {$ref: '#/components/schemas/ReaderVerificationCode'}
+        nickname: {type: string, minLength: 1, maxLength: 50, description: 去除首尾空白后的公开昵称，不可含控制字符。}
+        password: {$ref: '#/components/schemas/ReaderNewPassword'}
+    ReaderReset:
+      type: object
+      required: [email, code, password]
+      properties:
+        email: {type: string, format: email, maxLength: 254}
+        code: {$ref: '#/components/schemas/ReaderVerificationCode'}
+        password: {$ref: '#/components/schemas/ReaderNewPassword'}
+    ReaderLogin:
+      type: object
+      required: [email, password]
+      properties:
+        email: {type: string, format: email, maxLength: 254}
+        password: {type: string, format: password, writeOnly: true}
+    ReaderProfile:
+      type: object
+      required: [id, nickname, email]
+      properties:
+        id: {type: integer, format: int64}
+        nickname: {type: string}
+        email: {type: string, format: email, maxLength: 254}
+    CommentSettings:
+      type: object
+      required: [open]
+      properties:
+        open: {type: boolean, description: 新稿首次发布时默认技术和生活开放，日记和页面关闭。迁移时旧文章默认关闭。}
+    CommentWrite:
+      type: object
+      required: [body]
+      properties:
+        body: {type: string, minLength: 1, maxLength: 2000, description: 纯文本，可换行；服务端去除首尾空白，按 Unicode 码点计数。}
+    CommentModeration:
+      type: object
+      required: [status]
+      properties:
+        status: {type: string, enum: [APPROVED, REJECTED, HIDDEN]}
+    ArticleComment:
+      type: object
+      required: [id, articleId, articleTitle, articleSlug, nickname, body, status, createdAt]
+      properties:
+        id: {type: integer, format: int64}
+        articleId: {type: integer, format: int64}
+        articleTitle: {type: string}
+        articleSlug: {type: string}
+        nickname: {type: string}
+        body: {type: string}
+        status: {$ref: '#/components/schemas/CommentStatus'}
+        createdAt: {type: string, format: date-time}
+    AdminCommentPage:
+      type: object
+      required: [total, items]
+      properties:
+        total: {type: integer, format: int64, minimum: 0}
+        items: {type: array, items: {$ref: '#/components/schemas/ArticleComment'}}
+    ReaderVerificationCode:
+      type: string
+      writeOnly: true
+      pattern: '^[A-Za-z0-9_-]{22}$'
+      description: 按用途发到邮箱的 22 位验证码，15 分钟内有效，单次使用。
+    ReaderNewPassword:
+      type: string
+      format: password
+      writeOnly: true
+      minLength: 8
+      description: 至少 8 个字符，UTF-8 编码长度最多 72 字节。
+    CommentStatus:
+      type: string
+      enum: [PENDING, APPROVED, REJECTED, HIDDEN, WITHDRAWN]
+    CommentThread:
+      allOf:
+        - $ref: '#/components/schemas/AdminCommentPage'
+        - type: object
+          required: [open, page, pageSize]
+          properties:
+            open: {type: boolean, description: 是否允许新留言。}
+            page: {type: integer, minimum: 1}
+            pageSize: {type: integer, minimum: 1, maximum: 100}
     AdminLoginRequest:
       type: object
       required:

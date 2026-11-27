@@ -1,0 +1,215 @@
+package daoha.top.test.http;
+
+import com.fasterxml.jackson.databind.JsonNode;
+import daoha.top.domain.identity.adapter.port.IPasswordHash;
+import daoha.top.infrastructure.dao.IAdminUserDao;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.boot.test.web.client.TestRestTemplate;
+import org.springframework.http.*;
+import org.springframework.jdbc.core.JdbcTemplate;
+
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Map;
+import java.util.UUID;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CountDownLatch;
+
+import static org.junit.jupiter.api.Assertions.*;
+import static org.springframework.http.HttpMethod.*;
+
+/** 真实 MySQL、HTTP、读者 Cookie 和站主 Cookie 分别验证公开、本人、审核三种视角。 */
+@SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
+class DiscussionHttpIT {
+    private static final String ADMIN = "/api/v1/admin";
+    private static final String READER = "/api/v1/reader";
+    private static final String ARTICLES = ADMIN + "/articles";
+    @Autowired TestRestTemplate http;
+    @Autowired JdbcTemplate jdbc;
+    @Autowired IAdminUserDao admins;
+    @Autowired IPasswordHash passwords;
+    private AdminHttpFixture author;
+    private final List<String> emails = new ArrayList<>();
+    private final String slug = "discussion-it-" + UUID.randomUUID();
+    private final String listing = "/api/v1/articles/" + slug + "/comments";
+    private final String mine = READER + "/articles/" + slug + "/comments";
+
+    @BeforeEach void setUp() { author = AdminHttpFixture.create(admins, http); }
+
+    @AfterEach void removeFixture() {
+        if (author != null) {
+            jdbc.update("DELETE c FROM article_comment c JOIN article a ON a.id=c.article_id WHERE a.owner_id=?", author.id());
+            jdbc.update("DELETE FROM article WHERE owner_id=?", author.id());
+            author.close();
+        }
+        for (String email : emails) {
+            jdbc.update("DELETE s FROM reader_session s JOIN reader_account r ON r.id=s.reader_id WHERE r.email=?", email);
+            jdbc.update("DELETE FROM reader_account WHERE email=?", email);
+        }
+    }
+
+    /** 为讨论测试建立独立的已验证账号，登录入口和生成的 Cookie 使用真实业务流程。 */
+    private HttpHeaders reader(String nickname) {
+        String email = UUID.randomUUID() + "@example.org";
+        String password = UUID.randomUUID().toString();
+        emails.add(email);
+        jdbc.update("INSERT INTO reader_account(email,nickname,status,password_hash) VALUES(?,?,'ACTIVE',?)",
+                email, nickname, passwords.encode(password));
+        var login = call(AdminHttpFixture.writeHeaders(), POST, READER + "/session", Map.of("email", email, "password", password));
+        ok(login);
+        String cookie = login.getHeaders().getFirst(HttpHeaders.SET_COOKIE);
+        assertNotNull(cookie);
+        HttpHeaders headers = AdminHttpFixture.writeHeaders();
+        headers.set(HttpHeaders.COOKIE, cookie.split(";", 2)[0]);
+        return headers;
+    }
+
+    @Test void readerAndModeratorSeeOnlyTheirOwnScopeAndPublishedCounts() {
+        var alice = reader("读者甲");
+        var bob = reader("读者乙");
+        var guest = AdminHttpFixture.writeHeaders();
+        String path = draft("TECH");
+        ok(call(author.headers(), POST, path + "/publish", Map.of("version", 0)));
+        assertTrue(ok(call(guest, GET, listing, null)).path("open").asBoolean());
+        assertStatus(401, call(guest, POST, mine, Map.of("body","没有登录")));
+        assertStatus(401, call(author.headers(), POST, mine, Map.of("body","只有管理会话")));
+        assertStatus(401, call(alice, GET, ADMIN + "/comments", null));
+
+        var pending = ok(call(alice, POST, mine, Map.of("body", " 第一条意见 ", "readerId", 0)));
+        long id = pending.path("id").asLong();
+        assertEquals("读者甲", pending.path("nickname").asText());
+        assertEquals("第一条意见", pending.path("body").asText());
+        assertFalse(pending.has("email"));
+        assertEquals("PENDING", dbStatus(id));
+        assertEquals(1, total(call(alice, GET, mine, null)));
+        assertEquals(0, total(call(bob, GET, mine, null)));
+        assertEquals(0, total(call(guest, GET, listing, null)));
+        assertStatus(404, call(bob, DELETE, READER + "/comments/" + id, null));
+        assertEquals(1, total(call(author.headers(), GET, ADMIN + "/comments", null)));
+
+        var unsafe = new HttpHeaders();
+        unsafe.putAll(alice);
+        unsafe.remove("X-Blog-Request");
+        assertStatus(403, call(unsafe, POST, mine, Map.of("body","缺少同源写入标识")));
+        assertStatus(400, call(alice, POST, mine, Map.of("body","  ")));
+        long rejected = ok(call(bob, POST, mine, Map.of("body","待驳回记录"))).path("id").asLong();
+        ok(call(author.headers(), PUT, ADMIN + "/comments/" + rejected + "/status", Map.of("status","REJECTED")));
+        assertEquals("REJECTED", ok(call(bob, GET, mine, null)).path("items").get(0).path("status").asText());
+        assertEquals(0, total(call(guest, GET, listing, null)));
+
+        String moderation = ADMIN + "/comments/" + id + "/status";
+        try (var otherOwner = AdminHttpFixture.create(admins, http)) {
+            assertEquals(0, total(call(otherOwner.headers(), GET, ADMIN + "/comments", null)));
+            assertStatus(404, call(otherOwner.headers(), PUT, moderation, Map.of("status","APPROVED")));
+            assertStatus(404, call(otherOwner.headers(), PUT, path + "/comments/settings", Map.of("open", false)));
+        }
+        ok(call(author.headers(), PUT, moderation, Map.of("status","APPROVED")));
+        assertEquals("APPROVED", dbStatus(id));
+        assertEquals(1, total(call(guest, GET, listing, null)));
+        ok(call(author.headers(), PUT, path + "/comments/settings", Map.of("open", false)));
+        assertStatus(409, call(bob, POST, mine, Map.of("body","已关闭")));
+        assertEquals(1, total(call(guest, GET, listing, null)));
+        ok(call(author.headers(), PUT, moderation, Map.of("status","HIDDEN")));
+        assertEquals("HIDDEN", dbStatus(id));
+        assertEquals(0, total(call(guest, GET, listing, null)));
+        ok(call(alice, DELETE, READER + "/comments/" + id, null));
+        assertEquals("WITHDRAWN", dbStatus(id));
+        assertEquals(0, total(call(alice, GET, mine, null)));
+        assertStatus(409, call(author.headers(), PUT, moderation, Map.of("status","APPROVED")));
+    }
+
+    @Test void firstPublicationChoosesFinalTypeAndVisibilityProtectsBothLists() {
+        var reader = reader("日记读者");
+        var guest = AdminHttpFixture.writeHeaders();
+        String path = draft("TECH");
+        assertTrue(ok(call(author.headers(), GET, path + "/comments/settings", null)).path("open").asBoolean());
+        ok(call(author.headers(), PUT, path, article("DIARY","PUBLIC",0)));
+        ok(call(author.headers(), POST, path + "/publish", Map.of("version", 1)));
+        assertFalse(ok(call(guest, GET, listing, null)).path("open").asBoolean());
+        assertEquals(0, jdbc.queryForObject("SELECT comments_open FROM article WHERE slug=?", Integer.class, slug));
+        ok(call(author.headers(), PUT, path + "/comments/settings", Map.of("open", true)));
+        long id = ok(call(reader, POST, mine, Map.of("body","可阅读讨论"))).path("id").asLong();
+        ok(call(author.headers(), PUT, ADMIN + "/comments/" + id + "/status", Map.of("status","APPROVED")));
+        ok(call(author.headers(), PUT, path, article("DIARY","PRIVATE",2)));
+        hidden(reader);
+        ok(call(author.headers(), PUT, path, article("DIARY","PUBLIC",3)));
+        assertEquals(1, total(call(guest, GET, listing, null)));
+        ok(call(author.headers(), POST, path + "/offline", Map.of("version",4)));
+        hidden(reader);
+        ok(call(author.headers(), POST, path + "/publish", Map.of("version",5)));
+        ok(call(author.headers(), POST, path + "/trash", Map.of("version",6)));
+        hidden(reader);
+        ok(call(author.headers(), POST, path + "/restore", Map.of("version",7)));
+        assertEquals(1, total(call(guest, GET, listing, null)));
+
+        // 历史文章显式关闭时，改为 TECH 并重新发布也要保留这个选择。
+        jdbc.update("UPDATE article SET comments_open=0 WHERE slug=?", slug);
+        ok(call(author.headers(), PUT, path, article("TECH","PUBLIC",8)));
+        ok(call(author.headers(), POST, path + "/offline", Map.of("version",9)));
+        ok(call(author.headers(), POST, path + "/publish", Map.of("version",10)));
+        assertFalse(ok(call(guest, GET, listing, null)).path("open").asBoolean());
+    }
+
+    @Test void concurrentSubmissionsUseOneQuotaIncludingWithdrawnComments() {
+        var reader = reader("频率测试读者");
+        String path = draft("LIFE");
+        ok(call(author.headers(), POST, path + "/publish", Map.of("version",0)));
+        long withdrawn = ok(call(reader, POST, mine, Map.of("body","可撤回留言"))).path("id").asLong();
+        ok(call(reader, DELETE, READER + "/comments/" + withdrawn, null));
+        var start = new CountDownLatch(1);
+        var attempts = new ArrayList<CompletableFuture<Integer>>();
+        for (int i = 0; i < 6; i++) {
+            attempts.add(CompletableFuture.supplyAsync(() -> {
+                try { start.await(); }
+                catch (InterruptedException e) { Thread.currentThread().interrupt(); throw new IllegalStateException(e); }
+                return call(reader, POST, mine, Map.of("body","并行留言")).getStatusCode().value();
+            }));
+        }
+        start.countDown();
+        var codes = attempts.stream().map(CompletableFuture::join).toList();
+        assertEquals(4, codes.stream().filter(status -> status == 200).count(), codes.toString());
+        assertEquals(2, codes.stream().filter(status -> status == 429).count(), codes.toString());
+        assertEquals(5, jdbc.queryForObject("SELECT COUNT(*) FROM article_comment c JOIN article a ON a.id=c.article_id " +
+                "WHERE a.slug=?", Integer.class, slug));
+    }
+
+    private void hidden(HttpHeaders reader) {
+        assertStatus(404, call(AdminHttpFixture.writeHeaders(), GET, listing, null));
+        assertStatus(404, call(reader, GET, mine, null));
+        assertStatus(404, call(reader, POST, mine, Map.of("body","不应保存")));
+    }
+
+    private String draft(String type) {
+        return ARTICLES + "/" + ok(call(author.headers(), POST, ARTICLES, article(type,"PUBLIC",0))).path("id").asLong();
+    }
+
+    private Map<String,Object> article(String type, String visibility, int version) {
+        return Map.of("slug", slug, "articleType", type, "title", "评论测试文章", "bodyMarkdown", "正文",
+                "visibility", visibility, "version", version);
+    }
+
+    private String dbStatus(long id) {
+        return jdbc.queryForObject("SELECT status FROM article_comment WHERE id=?", String.class, id);
+    }
+
+    private ResponseEntity<JsonNode> call(HttpHeaders headers, HttpMethod method, String path, Object input) {
+        return http.exchange(path, method, new HttpEntity<>(input, headers), JsonNode.class);
+    }
+
+    private long total(ResponseEntity<JsonNode> response) { return ok(response).path("total").asLong(-1); }
+
+    private JsonNode ok(ResponseEntity<JsonNode> response) {
+        assertStatus(200, response);
+        assertEquals("0000", response.getBody().path("code").textValue());
+        return response.getBody().path("data");
+    }
+
+    private void assertStatus(int status, ResponseEntity<JsonNode> response) {
+        assertEquals(status, response.getStatusCode().value(), () -> String.valueOf(response.getBody()));
+        assertNotNull(response.getBody());
+    }
+}

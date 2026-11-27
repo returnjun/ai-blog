@@ -26,18 +26,25 @@ public class AdminAccessConfiguration implements WebMvcConfigurer, HandlerInterc
 
     @Override
     public void addInterceptors(InterceptorRegistry registry) {
-        registry.addInterceptor(this).addPathPatterns("/api/v1/admin", "/api/v1/admin/**");
+        registry.addInterceptor(new HandlerInterceptor() {
+            @Override
+            public boolean preHandle(HttpServletRequest request, HttpServletResponse response, Object handler) throws IOException {
+                response.setHeader("Cache-Control", "no-store");
+                String method = request.getMethod();
+                boolean write = !"GET".equals(method) && !"HEAD".equals(method);
+                if (!sameOrigin(request) || (write && !"1".equals(request.getHeader("X-Blog-Request")))) {
+                    return deny(response, 403, "0403", "请从本站页面发起请求");
+                }
+                return true;
+            }
+        }).addPathPatterns("/api/v1/admin/**", "/api/v1/reader/**", "/api/v1/analytics/**");
+        registry.addInterceptor(this).addPathPatterns("/api/v1/admin/**");
     }
 
     @Override
     public boolean preHandle(HttpServletRequest request, HttpServletResponse response, Object handler)
             throws IOException {
-        response.setHeader("Cache-Control", "no-store");
         String method = request.getMethod();
-        boolean write = !"GET".equals(method) && !"HEAD".equals(method);
-        if (!sameOrigin(request) || (write && !"1".equals(request.getHeader("X-Blog-Request")))) {
-            return deny(response, 403, "0403", "请从同源管理页面发起请求");
-        }
         boolean login = "POST".equals(method) && handler instanceof HandlerMethod endpoint
                 && AdminSessionController.class.isAssignableFrom(endpoint.getBeanType())
                 && "login".equals(endpoint.getMethod().getName());

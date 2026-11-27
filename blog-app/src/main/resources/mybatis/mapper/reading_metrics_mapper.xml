@@ -1,0 +1,61 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="daoha.top.infrastructure.dao.IReadingMetricsDao">
+    <select id="publicArticleId" resultType="long" useCache="false">
+        SELECT id FROM article WHERE slug = #{slug} AND article_type IN ('TECH','LIFE','DIARY')
+        AND <include refid="daoha.top.infrastructure.dao.IArticleDao.publicVisibility"/>
+        <if test="lock">FOR SHARE</if>
+    </select>
+
+    <!-- INSERT 与重复键分支都取得排他行锁；心跳只改在线时间，不延长阅读去重期。 -->
+    <insert id="markArticlePresent">
+        INSERT INTO article_read_window (article_id, visitor_key, last_counted_at, last_seen_at)
+        VALUES (#{articleId}, #{visitorKey}, NULL, UTC_TIMESTAMP(6))
+        ON DUPLICATE KEY UPDATE last_seen_at = GREATEST(last_seen_at, UTC_TIMESTAMP(6))
+    </insert>
+    <update id="claimWindow">
+        UPDATE article_read_window SET last_counted_at = UTC_TIMESTAMP(6)
+        WHERE article_id = #{articleId} AND visitor_key = #{visitorKey}
+        AND (last_counted_at IS NULL OR last_counted_at &lt;= UTC_TIMESTAMP(6) - INTERVAL #{minutes} MINUTE)
+    </update>
+    <insert id="incrementViews">
+        INSERT INTO article_read_total (article_id, view_count) VALUES (#{articleId}, 1)
+        ON DUPLICATE KEY UPDATE view_count = view_count + 1
+    </insert>
+    <insert id="markSitePresent">
+        INSERT INTO site_presence (visitor_key, last_seen_at)
+        VALUES (#{visitorKey}, UTC_TIMESTAMP(6))
+        ON DUPLICATE KEY UPDATE last_seen_at = GREATEST(last_seen_at, UTC_TIMESTAMP(6))
+    </insert>
+
+    <resultMap id="snapshot" type="daoha.top.infrastructure.dao.po.ArticleMetricsPO">
+        <constructor>
+            <arg column="view_count" javaType="_long"/>
+            <arg column="article_online" javaType="_long"/>
+            <arg column="site_online" javaType="_long"/>
+        </constructor>
+    </resultMap>
+    <sql id="siteOnlineCount">
+        SELECT COUNT(*) FROM site_presence WHERE last_seen_at > UTC_TIMESTAMP(6) - INTERVAL #{seconds} SECOND
+    </sql>
+    <select id="countSiteOnline" resultType="long" useCache="false">
+        <include refid="siteOnlineCount"/>
+    </select>
+    <select id="metrics" resultMap="snapshot" useCache="false">
+        SELECT COALESCE((SELECT view_count FROM article_read_total WHERE article_id = #{articleId}), 0) AS view_count,
+               (SELECT COUNT(*) FROM article_read_window WHERE article_id = #{articleId}
+                 AND last_seen_at > UTC_TIMESTAMP(6) - INTERVAL #{seconds} SECOND) AS article_online,
+               (<include refid="siteOnlineCount"/>) AS site_online
+    </select>
+
+    <!-- 在线判定直接使用时间窗，定期删除只负责回收空间。 -->
+    <delete id="purgeReadWindows">
+        DELETE FROM article_read_window WHERE last_seen_at &lt;= UTC_TIMESTAMP(6) - INTERVAL #{seconds} SECOND
+        AND (last_counted_at IS NULL OR last_counted_at &lt;= UTC_TIMESTAMP(6) - INTERVAL #{minutes} MINUTE)
+        ORDER BY last_seen_at, article_id, visitor_key LIMIT #{batchSize}
+    </delete>
+    <delete id="purgePresence">
+        DELETE FROM site_presence WHERE last_seen_at &lt;= UTC_TIMESTAMP(6) - INTERVAL #{seconds} SECOND
+        ORDER BY last_seen_at, visitor_key LIMIT #{batchSize}
+    </delete>
+</mapper>
