@@ -3,6 +3,9 @@ spring:
     name: blog-app
   profiles:
     active: dev
+  web:
+    resources:
+      add-mappings: false
   servlet:
     multipart:
       max-file-size: 25MB

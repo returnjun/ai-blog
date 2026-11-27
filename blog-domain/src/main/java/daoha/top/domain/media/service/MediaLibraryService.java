@@ -42,13 +42,16 @@ public class MediaLibraryService {
         });
     }
 
-    private String detectType(BufferedInputStream input) {
+    static String detectType(BufferedInputStream input) {
         try {
             input.mark(64);
             byte[] header = input.readNBytes(16);
             input.reset();
+            // JPEG 以 SOI 和下一个标记的前缀开头，紧随其后的段可以是注释、量化表等。
+            if (header.length >= 4 && header[0] == (byte) 0xff && header[1] == (byte) 0xd8
+                    && header[2] == (byte) 0xff) return "image/jpeg";
             String detected = URLConnection.guessContentTypeFromStream(input);
-            if ("image/png".equals(detected) || "image/jpeg".equals(detected) || "image/gif".equals(detected))
+            if ("image/png".equals(detected) || "image/gif".equals(detected))
                 return detected;
             String signature = new String(header, StandardCharsets.ISO_8859_1);
             if (signature.startsWith("RIFF") && signature.startsWith("WEBP", 8)) return "image/webp";

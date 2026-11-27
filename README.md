@@ -1,10 +1,12 @@
 # 个人网站
 
-一个 Java 17 / Spring Boot 模块化单体。访客可以阅读文章、查看作品与工具目录；站主在同一网站的写作台编辑内容、管理媒体与配置。前端直接调用同源 HTTP 接口，MyBatis 连接 MySQL，正文在浏览器中使用随应用打包的 markdown-it 渲染。页面入口见[公开网站](blog-app/src/main/resources/static/index.html)和[写作台](blog-app/src/main/resources/static/admin/index.html)。
+这是个人网站的 Java 17 / Spring Boot 后端。MyBatis 从 MySQL 读取文章、作品、工具和站点设置。浏览器中的访客网站和站主写作台由相邻的 [blog-front 前端项目](../blog-front/README.md) 提供，使用同源 HTTP 接口读取内容、写作和管理媒体。
 
 ## 本地启动
 
 需要 JDK 17、Maven（推荐 3.9.x）和可连接的 MySQL。开发配置使用 `127.0.0.1:3306/personal_site`；初始化方案在 MySQL 8.0.13 上验证。首次建新库时按顺序执行[建库脚本](docs/dev-ops/mysql/sql/00_create_personal_site.sql)与[七表初始化脚本](docs/dev-ops/mysql/sql/personal_site_v1_7_tables.sql)。已有本项目库可直接启动。初始化脚本写入五项站点配置，同名对象会报错。
+
+本地站主建好后，可选用[2025 年下半年阅读归档](docs/dev-ops/mysql/sql/personal_site_archive_2025_h2.sql)填充首页、作品集和工具目录。脚本默认使用 `admin`，可在同一数据库连接中设置 `@archive_owner_login` 指定已有站主。重复执行会按网址标识跳过已导入的内容。
 
 Windows 下在项目根目录运行[启动脚本](start-local.ps1)。第一次创建站主账号时使用：
 
@@ -12,7 +14,11 @@ Windows 下在项目根目录运行[启动脚本](start-local.ps1)。第一次�
 .\start-local.ps1 -BootstrapAdmin
 ```
 
-脚本会在缺少配置时提示输入数据库密码及首次建号凭据，密码输入隐藏。首次建号只在管理员表为空时进行，登录名统一为小写，密码至少 12 个字符且 UTF-8 长度最多 72 字节。后续运行 `.\start-local.ps1`，打开[网站首页](http://127.0.0.1:8091/)或[写作台](http://127.0.0.1:8091/admin/)。用 `-Port` 切换本次监听端口，按 Ctrl+C 停止前台运行的服务。
+脚本会在缺少配置时提示输入数据库密码及首次建号凭据，密码输入隐藏。首次建号只在管理员表为空时进行，登录名统一为小写，密码至少 12 个字符且 UTF-8 长度最多 72 字节。后续运行 `.\start-local.ps1`，打开[公开站点设置接口](http://127.0.0.1:8091/api/v1/settings)确认后端可用。另在相邻的 `blog-front` 目录运行 `npm start`，从[前端首页](http://127.0.0.1:5173/)进入网站与写作台。用 `-Port` 切换本次监听端口，按 Ctrl+C 停止前台运行的服务。
+
+在 IDEA 中直接运行 `daoha.top.Application` 时，将工作目录设为项目根目录。可以在运行配置的环境变量中设置 `PERSONAL_SITE_DB_PASSWORD`，也可以将 `PERSONAL_SITE_DB_PASSWORD=本机MySQL密码` 写入根目录下的 `config/application-dev.properties`。此文件仅用于本机开发，Git 会忽略它。修改后重新运行应用即可生效。
+
+已有工作区如曾打包过后端内置网页，升级时可先保存所需的 `target/` 验收记录，停止旧服务后执行一次 `mvn -pl blog-app -am clean package -DskipTests`。Maven 会从当前源码重新生成资源与应用包。
 
 | 环境变量 | 用途 |
 |---|---|
@@ -24,7 +30,7 @@ Windows 下在项目根目录运行[启动脚本](start-local.ps1)。第一次�
 
 前端联调使用 [OpenAPI 3.0.3 接口文档](docs/api/openapi.yaml)。将该文件导入 Apifox、Postman 或本地 Swagger 工具即可查看 39 个操作的参数、请求体、返回字段及错误。下面的路径对照和写作示例可用于开发第一个页面。
 
-公开页面有 `/`、`/articles`、`/articles/{slug}`、`/projects`、`/projects/{slug}`、`/tools`、`/catalog/tools/{slug}` 和 `/about`。“关于我”读取 slug 为 `about` 的公开独立页面。工具目录详情中的访问入口可以指向独立工具。Markdown 正文支持本地媒体地址 `/media/{id}`，浏览器渲染时关闭原始 HTML。
+独立前端的公开页面有 `/`、`/articles`、`/articles/{slug}`、`/projects`、`/projects/{slug}`、`/tools`、`/catalog/tools/{slug}` 和 `/about`。“关于我”读取 slug 为 `about` 的公开独立页面。工具目录详情中的访问入口可以指向独立工具。Markdown 正文支持本地媒体地址 `/media/{id}`，浏览器渲染时关闭原始 HTML。
 
 以下业务接口以 `/api/v1` 为前缀，文件字节独立从 `/media/{id}` 读取。JSON 响应使用 `{code, info, data}`；分页数据使用 `{items, total}`，分类列表直接返回数组。
 
@@ -119,7 +125,7 @@ article = await api(`/admin/articles/${article.id}/publish`, {
 | `blog-trigger` | [trigger/http](blog-trigger/src/main/java/daoha/top/trigger/http) | Controller 实现 API 接口，绑定 HTTP 路由，取得可信登录身份，转换响应。 |
 | `blog-domain` | [domain](blog-domain/src/main/java/daoha/top/domain) 下各业务的 `service`、`model`、`adapter/repository`、`adapter/port` | 维护业务规则和事务，定义所需仓储与外部能力。 |
 | `blog-infrastructure` | [adapter/repository](blog-infrastructure/src/main/java/daoha/top/infrastructure/adapter/repository)、[dao](blog-infrastructure/src/main/java/daoha/top/infrastructure/dao)、[dao/po](blog-infrastructure/src/main/java/daoha/top/infrastructure/dao/po)、`adapter/port` | 仓储实现调用 DAO，转换 PO 与领域模型；存储和密码哈希由适配器实现。 |
-| `blog-app` | 启动类、[Mapper XML](blog-app/src/main/resources/mybatis/mapper)、环境配置、页面及集成测试 | 装配模块、加载 SQL 与静态资源。 |
+| `blog-app` | 启动类、[Mapper XML](blog-app/src/main/resources/mybatis/mapper)、环境配置及集成测试 | 装配 HTTP 服务、存储和数据库访问模块。 |
 | `blog-types` | `types/enums`、`types/exception`、`types/model` | 提供共享响应码、业务异常和分页结果。 |
 
 本工程内，`app → trigger + infrastructure`，`trigger → api + domain + types`，`infrastructure → domain`，`domain → types`，`api` 为独立契约模块。
