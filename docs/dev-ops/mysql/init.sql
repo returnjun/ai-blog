@@ -4,3 +4,4 @@ USE personal_site;
 SOURCE /opt/personal-site/sql/personal_site_v1_7_tables.sql;
 SOURCE /opt/personal-site/sql/02_reader_discussion.sql;
 SOURCE /opt/personal-site/sql/03_reading_metrics.sql;
+SOURCE /opt/personal-site/sql/04_studio_ai.sql;

@@ -12,6 +12,7 @@ tags:
   - name: 读者账号
   - name: 文章评论
   - name: 身份与会话
+  - name: AI 写作助手
   - name: 站点设置
   - name: 文章
   - name: 分类
@@ -19,6 +20,102 @@ tags:
   - name: 工具
   - name: 媒体
 paths:
+  /api/v1/admin/ai/conversations:
+    get:
+      operationId: listStudioAiConversations
+      tags: [AI 写作助手]
+      summary: 获取当前站主的写作会话
+      description: 返回会话摘要，最近更新的排在最前。新账号返回空数组。
+      security: [{adminSession: []}]
+      responses:
+        '200':
+          description: 当前站主的会话列表。
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [code, info, data]
+                properties:
+                  code: {type: string, enum: ['0000']}
+                  info: {type: string}
+                  data: {type: array, items: {$ref: '#/components/schemas/StudioAiConversation'}}
+        '401': {$ref: '#/components/responses/Error401'}
+        '403': {$ref: '#/components/responses/Error403'}
+    post:
+      operationId: createStudioAiConversation
+      tags: [AI 写作助手]
+      summary: 新建一个空会话
+      description: 无需请求体。初始标题为“新会话”，提交首条消息时会更新标题。
+      security: [{adminSession: []}]
+      parameters:
+        - {$ref: '#/components/parameters/WriteHeader'}
+      responses:
+        '200':
+          description: 已创建的会话摘要。
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [code, info, data]
+                properties:
+                  code: {type: string, enum: ['0000']}
+                  info: {type: string}
+                  data: {$ref: '#/components/schemas/StudioAiConversation'}
+        '401': {$ref: '#/components/responses/Error401'}
+        '403': {$ref: '#/components/responses/Error403'}
+  /api/v1/admin/ai/conversations/{id}:
+    parameters:
+      - {$ref: '#/components/parameters/Id'}
+    get:
+      operationId: getStudioAiConversation
+      tags: [AI 写作助手]
+      summary: 查看会话及全部消息
+      description: 消息按写入顺序返回。正在生成回复或生成失败时，历史中也会保留已接收的用户消息。会话不存在或属于其他站主时返回 404。
+      security: [{adminSession: []}]
+      responses:
+        '200': {$ref: '#/components/responses/OkStudioAiDetail'}
+        '400': {$ref: '#/components/responses/Error400'}
+        '401': {$ref: '#/components/responses/Error401'}
+        '403': {$ref: '#/components/responses/Error403'}
+        '404': {$ref: '#/components/responses/Error404'}
+  /api/v1/admin/ai/conversations/{id}/messages:
+    parameters:
+      - {$ref: '#/components/parameters/Id'}
+    post:
+      operationId: sendStudioAiMessage
+      tags: [AI 写作助手]
+      summary: 发送对话消息或生成并发布文章
+      description: >-
+        CHAT 返回对话回复。PUBLISH 生成并公开发布所选类型的文章，将本轮所选图片设为公开并插入正文，首张用作封面。
+        客户端等待本轮处理结束后收到完整会话。相同请求重试时沿用原 requestId、正文、图片顺序、动作和类型；
+        已完成的请求直接返回当前会话。会话正忙、相同标识对应不同内容或旧请求处理权过期时返回 409。
+      security: [{adminSession: []}]
+      parameters:
+        - {$ref: '#/components/parameters/WriteHeader'}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/StudioAiSend'}
+            example: {requestId: '97de2aef-4b13-459a-993a-8c64de55b872', content: 请帮我把这个提纲整理成三个小节。, mediaIds: [], action: CHAT, articleType: TECH}
+      responses:
+        '200': {$ref: '#/components/responses/OkStudioAiDetail'}
+        '400': {$ref: '#/components/responses/Error400'}
+        '401': {$ref: '#/components/responses/Error401'}
+        '403': {$ref: '#/components/responses/Error403'}
+        '404': {$ref: '#/components/responses/Error404'}
+        '409': {$ref: '#/components/responses/Error409'}
+        '503':
+          description: 模型服务未配置、连接失败或未能生成可用的结果。排除问题后可用相同请求重试。
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [code, info, data]
+                properties:
+                  code: {type: string, enum: ['0503']}
+                  info: {type: string}
+                  data: {type: object, nullable: true, enum: [null]}
   /api/v1/analytics/site:
     get:
       operationId: getSitePresence
@@ -1603,6 +1700,17 @@ components:
         example: '1'
       required: true
   responses:
+    OkStudioAiDetail:
+      description: 会话摘要及按写入顺序排列的全部消息。
+      content:
+        application/json:
+          schema:
+            type: object
+            required: [code, info, data]
+            properties:
+              code: {type: string, enum: ['0000']}
+              info: {type: string}
+              data: {$ref: '#/components/schemas/StudioAiDetail'}
     OkArticleMetrics:
       description: 当前文章阅读量、本文在线和全站在线快照。
       content:
@@ -1875,7 +1983,7 @@ components:
               code:
                 type: string
                 enum:
-                  - 0409
+                  - '0409'
               info:
                 type: string
               data:
@@ -1884,7 +1992,7 @@ components:
                 enum:
                   - null
           example:
-            code: 0409
+            code: '0409'
             info: 记录的版本或展示状态已变化，请刷新后重试
             data: null
     Error413:
@@ -2444,6 +2552,62 @@ components:
               data:
                 $ref: '#/components/schemas/ToolAdmin'
   schemas:
+    StudioAiConversation:
+      type: object
+      required: [id, title, updatedAt]
+      properties:
+        id: {type: integer, format: int64}
+        title: {type: string}
+        updatedAt: {type: string, format: date-time}
+    StudioAiMessage:
+      type: object
+      required: [id, role, content, mediaIds, articleSlug, createdAt]
+      properties:
+        id: {type: integer, format: int64}
+        role: {type: string, enum: [user, assistant]}
+        content: {type: string}
+        mediaIds:
+          type: array
+          items: {type: integer, format: int64}
+          description: 用户提交的图片按原顺序排列，助手回复返回空数组。
+        articleSlug:
+          type: string
+          nullable: true
+          description: 成功发布后写入助手消息，可用于打开 /articles/{slug}。其余消息为 null。
+        createdAt: {type: string, format: date-time}
+    StudioAiDetail:
+      allOf:
+        - {$ref: '#/components/schemas/StudioAiConversation'}
+        - type: object
+          required: [messages]
+          properties:
+            messages: {type: array, items: {$ref: '#/components/schemas/StudioAiMessage'}}
+    StudioAiSend:
+      type: object
+      required: [requestId, action, articleType]
+      description: 正文与图片至少提供一项。同一会话中每次新发送生成一个 UUID，重试原消息时保留该 UUID。
+      anyOf:
+        - required: [content]
+          properties:
+            content: {type: string, pattern: '\S'}
+        - required: [mediaIds]
+          properties:
+            mediaIds: {type: array, minItems: 1, items: {type: integer, format: int64}}
+      properties:
+        requestId: {type: string, format: uuid, pattern: '^[0-9a-fA-F]{8}(?:-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}$'}
+        action: {type: string, enum: [CHAT, PUBLISH]}
+        articleType: {type: string, enum: [TECH, LIFE, DIARY], description: 对话和发布都需填写。}
+        content:
+          type: string
+          nullable: true
+          description: 去除首尾空白后最多 12000 个 UTF-16 代码单元。仅发图片时可省略或置空。
+        mediaIds:
+          type: array
+          nullable: true
+          maxItems: 4
+          uniqueItems: true
+          items: {type: integer, format: int64, minimum: 1}
+          description: 当前站主已就绪的 JPEG、PNG、WebP 或 GIF 媒体 ID，按引用顺序提交，合计不超过 12 MiB。
     AnalyticsVisitorId:
       type: string
       format: uuid

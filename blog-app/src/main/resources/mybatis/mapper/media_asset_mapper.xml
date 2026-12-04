@@ -87,6 +87,7 @@
                    WHERE cover_media_id = #{id} OR REGEXP_LIKE(body_markdown, <include refid="mediaPathPattern"/>, 'c'))
         OR EXISTS (SELECT 1 FROM tool_catalog
                    WHERE icon_media_id = #{id} OR REGEXP_LIKE(description, <include refid="mediaPathPattern"/>, 'c'))
+        OR EXISTS (SELECT 1 FROM studio_ai_message WHERE JSON_CONTAINS(media_ids, JSON_ARRAY(#{id})))
     </sql>
     <select id="hasReferences" resultType="boolean" flushCache="true" useCache="false">
         SELECT (<include refid="anyReference"/>)

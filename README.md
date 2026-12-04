@@ -4,7 +4,7 @@
 
 ## 本地启动
 
-需要 JDK 17、Maven（推荐 3.9.x）和 MySQL。开发环境使用 `127.0.0.1:3306/personal_site`。新库依次执行[建库](docs/dev-ops/mysql/sql/00_create_personal_site.sql)、[基础七表](docs/dev-ops/mysql/sql/personal_site_v1_7_tables.sql)、[读者与评论](docs/dev-ops/mysql/sql/02_reader_discussion.sql)、[阅读统计](docs/dev-ops/mysql/sql/03_reading_metrics.sql)。已有库按顺序补齐尚未执行的迁移，每个脚本只运行一次。升级时暂停写入。历史文章保留并默认关闭新留言，可在文章编辑页逐篇开启。Docker 新数据卷按同一顺序初始化。
+需要 JDK 17、Maven（推荐 3.9.x）和 MySQL。开发环境使用 `127.0.0.1:3306/personal_site`。新库依次执行[建库](docs/dev-ops/mysql/sql/00_create_personal_site.sql)、[基础七表](docs/dev-ops/mysql/sql/personal_site_v1_7_tables.sql)、[读者与评论](docs/dev-ops/mysql/sql/02_reader_discussion.sql)、[阅读统计](docs/dev-ops/mysql/sql/03_reading_metrics.sql)、[写作台 AI 会话](docs/dev-ops/mysql/sql/04_studio_ai.sql)。已有库按顺序补齐尚未执行的迁移，每个脚本只运行一次。升级时暂停写入。历史文章保留并默认关闭新留言，可在文章编辑页逐篇开启。Docker 新数据卷按同一顺序初始化。
 
 本地站主建好后，可选用[2025 年下半年阅读归档](docs/dev-ops/mysql/sql/personal_site_archive_2025_h2.sql)填充首页、作品集和工具目录。脚本默认使用 `admin`，可在同一数据库连接中设置 `@archive_owner_login` 指定已有站主。重复执行会按网址标识跳过已导入的内容。
 
@@ -73,6 +73,14 @@ personal-site.reader.mail-from=your-mailbox@example.com
 ```
 
 未配置可投递的 SMTP 时，需要实际发信的请求会返回 503。对外部署使用 HTTPS，并在 TLS 终止代理之后设置 `PERSONAL_SITE_READER_SECURE_COOKIE=true`。应用默认仅信任回环代理提供的客户端地址；当前独立前端按 TCP 客户端地址重建转发头。部署为其他拓扑时应让入口代理清理外部转发头，并在 Tomcat 中配置实际受信任的代理地址。
+
+### 写作台 AI 助手
+
+站主登录后打开 `/admin/ai`，新建会话或继续已有会话。“对话”支持查询本站文章和作品，包括本站主的草稿、私密和已回收内容。消息、附件引用和发布结果保存在 MySQL，按站主和会话隔离。最近的对话随请求发送，需要更早内容时，模型可以向前翻阅当前会话。
+
+在输入框写下大意，选择技术、生活或日记，点击“生成并发布”即可取得访客文章链接。可以只用文字，也可以选择最多四张图片，合计不超过 12 MiB。助手会将本轮所选图片发给模型看图。发布成功后，这些图片及新文章一并对访客公开。历史消息中的图片可以重新选入本轮。网络中断后使用“重试原请求”可取回已提交的结果。
+
+后端默认使用 `http://127.0.0.1:8899/v1/chat/completions` 和 `gpt-4o`。部署时配置 `PERSONAL_SITE_AI_API_KEY`，也可以把 `personal-site.ai.api-key` 放入 Git 忽略的本地开发配置。需要变更网关或模型时，设置 `personal-site.ai.endpoint` 和 `personal-site.ai.model`。模型服务会收到本轮提示、选中的图片、对话上下文和按需读取的资料。
 
 ### 前端接入
 
@@ -178,7 +186,7 @@ article = await api(`/admin/articles/${article.id}/publish`, {
 
 ## 回归验证
 
-在独立 MySQL 测试库执行基础七表、读者评论与阅读统计迁移。若与开发库位于同一实例，准备测试副本时把建库语句和基础脚本的 `USE` 指向测试库，在同一测试库运行两个迁移，然后将 `SPRING_DATASOURCE_URL` 指向该库。设置数据库凭据以及 `BLOG_TEST_INBOX_PYTHON`（Python 3.8–3.11 可执行文件路径）后运行。读者集成测试会打开临时回环 SMTP 端口，将真实邮件投递到本次测试的临时收件目录。
+在独立 MySQL 测试库执行基础七表、读者评论、阅读统计和写作台 AI 会话迁移。若与开发库位于同一实例，准备测试副本时把建库语句和基础脚本的 `USE` 指向测试库，在同一测试库运行三个迁移，然后将 `SPRING_DATASOURCE_URL` 指向该库。设置数据库凭据以及 `BLOG_TEST_INBOX_PYTHON`（Python 3.8–3.11 可执行文件路径）后运行。读者集成测试会打开临时回环 SMTP 端口，将真实邮件投递到本次测试的临时收件目录。
 
 ```powershell
 mvn -pl blog-app -am "-Dtest=*IT" "-Dsurefire.failIfNoSpecifiedTests=false" test
