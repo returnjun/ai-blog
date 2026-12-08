@@ -7,6 +7,7 @@ import daoha.top.domain.content.model.entity.PublicArticleSummary;
 import daoha.top.domain.content.model.entity.ManagedArticle;
 import daoha.top.domain.publication.model.valobj.PublicationAction;
 import daoha.top.domain.content.model.valobj.ArticleContent;
+import daoha.top.domain.content.model.valobj.ArticleManagementFilter;
 import daoha.top.domain.content.model.valobj.ArticleSearch;
 import daoha.top.types.exception.SiteException;
 import daoha.top.types.model.PageResult;
@@ -19,6 +20,7 @@ import org.springframework.dao.DataIntegrityViolationException;
 import java.time.Instant;
 import java.time.LocalDateTime;
 import java.time.ZoneOffset;
+import java.util.List;
 import java.util.Optional;
 
 /** 调用文章 Mapper 的公开详情查询，把数据库表示转换为内容域使用的实体。 */
@@ -54,9 +56,16 @@ public class ArticleRepository implements IArticleRepository {
     }
 
     @Override
-    public PageResult<ManagedArticle> listOwned(long owner, boolean trash, long offset, int size) {
-        var items = articleDao.listOwned(owner, null, null, trash, offset, size).stream().map(this::toManaged).toList();
-        return new PageResult<>(items, articleDao.countOwned(owner, null, null, trash));
+    public PageResult<ManagedArticle> listOwned(long owner, ArticleManagementFilter filter, long offset, int size) {
+        List<String> statuses = switch (filter.shelf()) {
+            case DRAFTS -> List.of("DRAFT");
+            case FINISHED -> List.of("PUBLISHED", "OFFLINE");
+            case ACTIVE, TRASH -> List.of();
+        };
+        var criteria = new IArticleDao.OwnedFilter(filter.shelf() == ArticleManagementFilter.Shelf.TRASH,
+                statuses, filter.type(), filter.visibility(), filter.title());
+        var items = articleDao.listOwned(owner, criteria, offset, size).stream().map(this::toManaged).toList();
+        return new PageResult<>(items, articleDao.countOwned(owner, criteria));
     }
 
     @Override

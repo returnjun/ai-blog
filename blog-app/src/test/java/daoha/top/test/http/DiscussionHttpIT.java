@@ -6,6 +6,8 @@ import daoha.top.infrastructure.dao.IAdminUserDao;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.web.client.TestRestTemplate;
@@ -122,36 +124,72 @@ class DiscussionHttpIT {
         assertStatus(409, call(author.headers(), PUT, moderation, Map.of("status","APPROVED")));
     }
 
-    @Test void firstPublicationChoosesFinalTypeAndVisibilityProtectsBothLists() {
+    @ParameterizedTest
+    @ValueSource(strings = {"TECH", "LIFE", "DIARY", "PAGE"})
+    void allArticleTypesAcceptNewCommentsByDefault(String type) {
+        String path = draft(type);
+        assertSetting(path, true);
+        ok(call(author.headers(), POST, path + "/publish", Map.of("version", 0)));
+        assertSetting(path, true);
+        assertOpen(ok(call(AdminHttpFixture.writeHeaders(), GET, listing, null)), true);
+        long id = ok(call(reader("新文章读者"), POST, mine, Map.of("body", "新文章的第一条留言"))).path("id").asLong();
+        assertEquals("PENDING", dbStatus(id));
+    }
+
+    @Test void closingOneDraftSurvivesEditsAndPublicationUntilOwnerReopensIt() {
         var reader = reader("日记读者");
         var guest = AdminHttpFixture.writeHeaders();
-        String path = draft("TECH");
-        assertTrue(ok(call(author.headers(), GET, path + "/comments/settings", null)).path("open").asBoolean());
-        ok(call(author.headers(), PUT, path, article("DIARY","PUBLIC",0)));
+        String path = draft("DIARY");
+        String otherSlug = slug + "-other";
+        long otherId = ok(call(author.headers(), POST, ARTICLES, Map.of("slug", otherSlug, "articleType", "DIARY",
+                "title", "同一站主的另一篇文章", "bodyMarkdown", "正文", "visibility", "PUBLIC"))).path("id").asLong();
+        ok(call(author.headers(), POST, ARTICLES + "/" + otherId + "/publish", Map.of("version", 0)));
+
+        assertOpen(ok(call(author.headers(), PUT, path + "/comments/settings", Map.of("open", false))), false);
+        assertSetting(path, false);
+        ok(call(author.headers(), PUT, path, article("TECH","PUBLIC",0)));
         ok(call(author.headers(), POST, path + "/publish", Map.of("version", 1)));
-        assertFalse(ok(call(guest, GET, listing, null)).path("open").asBoolean());
-        assertEquals(0, jdbc.queryForObject("SELECT comments_open FROM article WHERE slug=?", Integer.class, slug));
-        ok(call(author.headers(), PUT, path + "/comments/settings", Map.of("open", true)));
+        assertSetting(path, false);
+        assertOpen(ok(call(guest, GET, listing, null)), false);
+        assertStatus(409, call(reader, POST, mine, Map.of("body", "已关闭的评论不应保存")));
+        assertEquals(0, total(call(reader, GET, mine, null)));
+        assertOpen(ok(call(guest, GET, "/api/v1/articles/" + otherSlug + "/comments", null)), true);
+
+        ok(call(author.headers(), POST, path + "/offline", Map.of("version", 2)));
+        ok(call(author.headers(), POST, path + "/publish", Map.of("version", 3)));
+        assertSetting(path, false);
+        assertOpen(ok(call(guest, GET, listing, null)), false);
+        assertOpen(ok(call(author.headers(), PUT, path + "/comments/settings", Map.of("open", true))), true);
+        assertSetting(path, true);
+        assertOpen(ok(call(guest, GET, listing, null)), true);
+        long id = ok(call(reader, POST, mine, Map.of("body", "重新开放后可留言"))).path("id").asLong();
+        assertEquals("PENDING", dbStatus(id));
+    }
+
+    @Test void openCommentsRequireAnExistingPublicPublishedArticleOutsideTrash() {
+        var reader = reader("可见性读者");
+        var guest = AdminHttpFixture.writeHeaders();
+        hidden(reader);
+        String path = draft("DIARY");
+        assertSetting(path, true);
+        hidden(reader);
+        ok(call(author.headers(), POST, path + "/publish", Map.of("version", 0)));
         long id = ok(call(reader, POST, mine, Map.of("body","可阅读讨论"))).path("id").asLong();
         ok(call(author.headers(), PUT, ADMIN + "/comments/" + id + "/status", Map.of("status","APPROVED")));
-        ok(call(author.headers(), PUT, path, article("DIARY","PRIVATE",2)));
+        ok(call(author.headers(), PUT, path, article("DIARY","PRIVATE",1)));
         hidden(reader);
-        ok(call(author.headers(), PUT, path, article("DIARY","PUBLIC",3)));
+        ok(call(author.headers(), PUT, path, article("DIARY","PUBLIC",2)));
         assertEquals(1, total(call(guest, GET, listing, null)));
-        ok(call(author.headers(), POST, path + "/offline", Map.of("version",4)));
+        ok(call(author.headers(), POST, path + "/offline", Map.of("version",3)));
         hidden(reader);
-        ok(call(author.headers(), POST, path + "/publish", Map.of("version",5)));
-        ok(call(author.headers(), POST, path + "/trash", Map.of("version",6)));
+        ok(call(author.headers(), POST, path + "/publish", Map.of("version",4)));
+        ok(call(author.headers(), POST, path + "/trash", Map.of("version",5)));
         hidden(reader);
-        ok(call(author.headers(), POST, path + "/restore", Map.of("version",7)));
+        ok(call(author.headers(), POST, path + "/restore", Map.of("version",6)));
+        assertSetting(path, true);
         assertEquals(1, total(call(guest, GET, listing, null)));
-
-        // 历史文章显式关闭时，改为 TECH 并重新发布也要保留这个选择。
-        jdbc.update("UPDATE article SET comments_open=0 WHERE slug=?", slug);
-        ok(call(author.headers(), PUT, path, article("TECH","PUBLIC",8)));
-        ok(call(author.headers(), POST, path + "/offline", Map.of("version",9)));
-        ok(call(author.headers(), POST, path + "/publish", Map.of("version",10)));
-        assertFalse(ok(call(guest, GET, listing, null)).path("open").asBoolean());
+        assertEquals(1, jdbc.queryForObject("SELECT COUNT(*) FROM article_comment c JOIN article a ON a.id=c.article_id " +
+                "WHERE a.owner_id=? AND a.slug=?", Integer.class, author.id(), slug));
     }
 
     @Test void concurrentSubmissionsUseOneQuotaIncludingWithdrawnComments() {
@@ -181,6 +219,17 @@ class DiscussionHttpIT {
         assertStatus(404, call(AdminHttpFixture.writeHeaders(), GET, listing, null));
         assertStatus(404, call(reader, GET, mine, null));
         assertStatus(404, call(reader, POST, mine, Map.of("body","不应保存")));
+    }
+
+    private void assertSetting(String path, boolean expected) {
+        assertOpen(ok(call(author.headers(), GET, path + "/comments/settings", null)), expected);
+        assertEquals(expected ? 1 : 0, jdbc.queryForObject("SELECT comments_open FROM article WHERE owner_id=? AND slug=?",
+                Integer.class, author.id(), slug));
+    }
+
+    private void assertOpen(JsonNode data, boolean expected) {
+        assertTrue(data.path("open").isBoolean(), data::toString);
+        assertEquals(expected, data.get("open").booleanValue());
     }
 
     private String draft(String type) {

@@ -5,8 +5,25 @@ import java.util.List;
 
 public interface StudioAiStore {
     record Conversation(long id, String title, Instant updatedAt) {}
-    record Message(long id, String role, String content, List<Long> mediaIds, String articleSlug, Instant createdAt) {}
-    record Turn(String state, String lease) {}
+    record Message(long id, String role, String content, List<Long> mediaIds, List<Long> attachmentIds, String articleSlug, Instant createdAt, String model, String requestId) {}
+    record Turn(String state, String lease, String model) {}
+
+    record Task(long conversationId, String requestId, String state, String action, String articleType, String model,
+                int attempt, String error, long userMessageId, Long assistantMessageId, String articleSlug, Instant submittedAt) {}
+    record Work(long owner, long conversationId, String requestId, String text, List<Long> images, List<Long> files,
+                String action, String articleType, String model, String lease) {}
+    record Candidate(long owner,long conversationId,String requestId) {}
+
+    Long initialId(long owner, String key);
+    long initialConversation(long owner, String key);
+    Turn enqueue(long owner,long id,String key,String text,List<Long> media,List<Long> files,String action,String type,
+                 String requestedModel,String resolvedModel);
+    Task task(long owner,long id,String key);
+    List<Task> tasks(long owner,long id);
+    Task retry(long owner,long id,String key,int attempt,String fallbackModel);
+    List<Candidate> candidates(int limit);
+    Work claim(Candidate candidate);
+    void fail(long owner,long id,String key,String lease,String error);
 
     Conversation create(long owner);
     List<Conversation> list(long owner);
@@ -19,7 +36,13 @@ public interface StudioAiStore {
     /** Search completed turns in this conversation. Each match has a cursor for reading its full message. */
     String searchMemory(long owner, long id, String query, int page);
 
-    Turn begin(long owner, long id, String requestId, String text, List<Long> mediaIds, String action, String articleType);
+    String storedModel(long owner, long id, String requestId);
+    /** Model on this owner's most recent successful assistant reply across all conversations, if recorded. */
+    String lastUsedModel(long owner);
+    Turn begin(long owner, long id, String requestId, String text, List<Long> mediaIds, String action, String articleType,
+               String requestedModel, String resolvedModel);
+    Turn begin(long owner, long id, String requestId, String text, List<Long> mediaIds, List<Long> attachmentIds, String action, String articleType,
+               String requestedModel, String resolvedModel);
     void finish(long owner, long id, String requestId, String lease, String text, String articleSlug);
     void fail(long owner, long id, String requestId, String lease);
 

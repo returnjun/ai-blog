@@ -20,20 +20,20 @@ public interface IArticleDao {
     record PublicFilter(String articleType, Long categoryId, String tag, String keyword,
                         LocalDateTime publishedFrom, LocalDateTime publishedBefore) {}
 
+    record OwnedFilter(boolean inTrash, List<String> statuses, String articleType, String visibility, String title) {}
+
     /** 创建草稿并回填自增 ID，发布状态、版本和创建时间由数据库初始化。 */
     int insertDraft(ArticlePO article);
 
     /** 管理详情包含回收站，以便恢复。ownerId 来自当前登录管理员。 */
     ArticlePO findOwnedById(@Param("ownerId") long ownerId, @Param("id") long id);
 
-    /** 管理列表可筛选类型、状态和回收站；offset 从 0 开始。 */
-    List<ArticlePO> listOwned(@Param("ownerId") long ownerId, @Param("articleType") String articleType,
-                              @Param("status") String status, @Param("inTrash") boolean inTrash,
+    /** 先按账号和管理条件查询，再分页。offset 从 0 开始。 */
+    List<ArticlePO> listOwned(@Param("ownerId") long ownerId, @Param("filter") OwnedFilter filter,
                               @Param("offset") long offset, @Param("limit") int limit);
 
     /** 统计当前管理员在相同筛选条件下的文章数。 */
-    long countOwned(@Param("ownerId") long ownerId, @Param("articleType") String articleType,
-                    @Param("status") String status, @Param("inTrash") boolean inTrash);
+    long countOwned(@Param("ownerId") long ownerId, @Param("filter") OwnedFilter filter);
 
     /** 访客只能读取公开、已发布且未移入回收站的内容，含 /about 等独立页面。 */
     ArticlePO findPublicById(@Param("id") long id);

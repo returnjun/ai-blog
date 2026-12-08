@@ -6,6 +6,7 @@ import daoha.top.api.response.Response;
 import daoha.top.domain.content.model.entity.ManagedArticle;
 import daoha.top.domain.publication.model.valobj.PublicationAction;
 import daoha.top.domain.content.model.valobj.ArticleContent;
+import daoha.top.domain.content.model.valobj.ArticleManagementFilter;
 import daoha.top.domain.content.service.ArticleManagementService;
 import daoha.top.types.enums.ResponseCode;
 import org.springframework.web.bind.annotation.*;
@@ -26,8 +27,13 @@ public class AdminArticleController implements IAdminArticleService {
 
     @Override @GetMapping
     public Response<PageDTO<ManagedArticleDTO>> list(@RequestParam(name = "inTrash", defaultValue = "false") boolean inTrash,
+            @RequestParam(name = "shelf", required = false) String shelf,
+            @RequestParam(name = "type", required = false) String type,
+            @RequestParam(name = "visibility", required = false) String visibility,
+            @RequestParam(name = "q", required = false) String titleQuery,
             @RequestParam(name = "page", defaultValue = "1") int page, @RequestParam(name = "size", defaultValue = "20") int size) {
-        var result = articles.list(session.currentId(), inTrash, page, size);
+        var filter = ArticleManagementFilter.from(inTrash, shelf, type, visibility, titleQuery);
+        var result = articles.list(session.currentId(), filter, page, size);
         return success(new PageDTO<>(result.items().stream().map(this::dto).toList(), result.total()));
     }
 

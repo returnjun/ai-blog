@@ -4,6 +4,7 @@ import daoha.top.domain.content.adapter.repository.IArticleRepository;
 import daoha.top.domain.content.adapter.repository.ICategoryRepository;
 import daoha.top.domain.content.model.entity.ManagedArticle;
 import daoha.top.domain.content.model.valobj.ArticleContent;
+import daoha.top.domain.content.model.valobj.ArticleManagementFilter;
 import daoha.top.domain.content.service.query.ArticlePagination;
 import daoha.top.domain.publication.model.valobj.PublicationAction;
 import daoha.top.domain.publication.service.factory.PublicationRuleFactory;
@@ -30,8 +31,8 @@ public class ArticleManagementService {
     }
 
     @Transactional(readOnly = true)
-    public PageResult<ManagedArticle> list(long owner, boolean trash, int page, int size) {
-        return articles.listOwned(owner, trash, ArticlePagination.offset(page, size), size);
+    public PageResult<ManagedArticle> list(long owner, ArticleManagementFilter filter, int page, int size) {
+        return articles.listOwned(owner, filter, ArticlePagination.offset(page, size), size);
     }
 
     @Transactional

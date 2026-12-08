@@ -20,6 +20,97 @@ tags:
   - name: 工具
   - name: 媒体
 paths:
+  /api/v1/admin/ai/models:
+    get:
+      operationId: listStudioAiModels
+      tags: [AI 写作助手]
+      summary: 读取站主可选的网关模型
+      description: 返回网关模型目录、服务配置的默认模型、当前站主上次成功获得回复的模型和此刻自动选择的模型。模型 ID 区分大小写。
+      security: [{adminSession: []}]
+      responses:
+        '200':
+          description: 模型选择器数据
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [code, info, data]
+                properties:
+                  code: {type: string, enum: ['0000']}
+                  info: {type: string}
+                  data:
+                    type: object
+                    required: [defaultModel, lastUsedModel, effectiveModel, models]
+                    properties:
+                      defaultModel: {type: string, description: 服务配置的备用模型。}
+                      lastUsedModel: {type: string, nullable: true, description: 当前站主跨对话最近一条成功回复所用的已记录模型。没有记录时为 null。}
+                      effectiveModel: {type: string, description: 自动模式当前选用的模型。没有成功记录或最近的模型已从目录移除时使用服务默认。}
+                      models: {type: array, uniqueItems: true, items: {type: string}}
+        '401': {$ref: '#/components/responses/Error401'}
+        '403': {$ref: '#/components/responses/Error403'}
+        '503':
+          description: 网关目录暂不可用。
+  /api/v1/admin/ai/attachments:
+    post:
+      operationId: uploadStudioAiAttachment
+      tags: [AI 写作助手]
+      summary: 上传对话用的私有文件
+      security: [{adminSession: []}]
+      parameters: [{$ref: '#/components/parameters/WriteHeader'}]
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              required: [file]
+              properties:
+                file: {type: string, format: binary}
+      responses:
+        '200':
+          description: 文件已上传，可随下一条消息发送。
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [code, info, data]
+                properties:
+                  code: {type: string, enum: ['0000']}
+                  info: {type: string}
+                  data: {$ref: '#/components/schemas/StudioAiAttachment'}
+        '400': {$ref: '#/components/responses/Error400'}
+        '401': {$ref: '#/components/responses/Error401'}
+        '403': {$ref: '#/components/responses/Error403'}
+        '413': {$ref: '#/components/responses/Error413'}
+  /api/v1/admin/ai/attachments/{id}:
+    parameters: [{$ref: '#/components/parameters/Id'}]
+    delete:
+      operationId: removeUnusedStudioAiAttachment
+      tags: [AI 写作助手]
+      summary: 移除站主尚未发送的文件
+      security: [{adminSession: []}]
+      parameters: [{$ref: '#/components/parameters/WriteHeader'}]
+      responses:
+        '200': {description: 已移除文件。}
+        '401': {$ref: '#/components/responses/Error401'}
+        '403': {$ref: '#/components/responses/Error403'}
+        '404': {$ref: '#/components/responses/Error404'}
+        '409': {$ref: '#/components/responses/Error409'}
+  /api/v1/admin/ai/attachments/{id}/download:
+    parameters: [{$ref: '#/components/parameters/Id'}]
+    get:
+      operationId: downloadStudioAiAttachment
+      tags: [AI 写作助手]
+      summary: 以附件形式下载当前站主的私有文件
+      security: [{adminSession: []}]
+      responses:
+        '200':
+          description: 下载原始字节并携带文件名。
+          content:
+            application/octet-stream:
+              schema: {type: string, format: binary}
+        '401': {$ref: '#/components/responses/Error401'}
+        '404': {$ref: '#/components/responses/Error404'}
   /api/v1/admin/ai/conversations:
     get:
       operationId: listStudioAiConversations
@@ -78,6 +169,75 @@ paths:
         '401': {$ref: '#/components/responses/Error401'}
         '403': {$ref: '#/components/responses/Error403'}
         '404': {$ref: '#/components/responses/Error404'}
+  /api/v1/admin/ai/tasks:
+    post:
+      operationId: submitFirstStudioAiTask
+      tags: [AI 写作助手]
+      summary: 创建会话并在同一事务中受理首条后台任务
+      description: 返回 202 时已保存请求。离开页面不会取消任务。重复提交相同 requestId 和内容不会重复建会话或发布。
+      security: [{adminSession: []}]
+      parameters: [{$ref: '#/components/parameters/WriteHeader'}]
+      requestBody: {$ref: '#/components/requestBodies/StudioAiTaskSubmission'}
+      responses:
+        '202': {$ref: '#/components/responses/StudioAiTaskResult'}
+        '400': {$ref: '#/components/responses/Error400'}
+        '401': {$ref: '#/components/responses/Error401'}
+        '409': {$ref: '#/components/responses/Error409'}
+  /api/v1/admin/ai/tasks/{key}:
+    parameters: [{$ref: '#/components/parameters/StudioAiTaskKey'}]
+    get:
+      operationId: getInitialStudioAiTask
+      tags: [AI 写作助手]
+      summary: 丢失首条受理回执时按请求编号找回自己的任务
+      security: [{adminSession: []}]
+      responses:
+        '200': {$ref: '#/components/responses/StudioAiTaskResult'}
+        '404': {$ref: '#/components/responses/Error404'}
+  /api/v1/admin/ai/conversations/{id}/tasks:
+    parameters: [{$ref: '#/components/parameters/Id'}]
+    post:
+      operationId: submitStudioAiTask
+      tags: [AI 写作助手]
+      summary: 在已有会话中受理后台聊天或发布
+      security: [{adminSession: []}]
+      parameters: [{$ref: '#/components/parameters/WriteHeader'}]
+      requestBody: {$ref: '#/components/requestBodies/StudioAiTaskSubmission'}
+      responses:
+        '202': {$ref: '#/components/responses/StudioAiTaskResult'}
+        '400': {$ref: '#/components/responses/Error400'}
+        '404': {$ref: '#/components/responses/Error404'}
+        '409': {$ref: '#/components/responses/Error409'}
+  /api/v1/admin/ai/conversations/{id}/tasks/{key}:
+    parameters: [{$ref: '#/components/parameters/Id'}, {$ref: '#/components/parameters/StudioAiTaskKey'}]
+    get:
+      operationId: getStudioAiTask
+      tags: [AI 写作助手]
+      summary: 查询任务当前状态、完成结果或失败原因
+      security: [{adminSession: []}]
+      responses:
+        '200': {$ref: '#/components/responses/StudioAiTaskResult'}
+        '404': {$ref: '#/components/responses/Error404'}
+  /api/v1/admin/ai/conversations/{id}/tasks/{key}/retry:
+    parameters: [{$ref: '#/components/parameters/Id'}, {$ref: '#/components/parameters/StudioAiTaskKey'}]
+    post:
+      operationId: retryStudioAiTask
+      tags: [AI 写作助手]
+      summary: 站主明确重试已失败的指定尝试
+      description: 提交最后看到的 attempt。同一次重试可以安全重放，历史失败不会因打开会话而自动提交。
+      security: [{adminSession: []}]
+      parameters: [{$ref: '#/components/parameters/WriteHeader'}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [attempt]
+              properties: {attempt: {type: integer, minimum: 1}}
+      responses:
+        '202': {$ref: '#/components/responses/StudioAiTaskResult'}
+        '404': {$ref: '#/components/responses/Error404'}
+        '409': {$ref: '#/components/responses/Error409'}
   /api/v1/admin/ai/conversations/{id}/messages:
     parameters:
       - {$ref: '#/components/parameters/Id'}
@@ -87,7 +247,7 @@ paths:
       summary: 发送对话消息或生成并发布文章
       description: >-
         CHAT 返回对话回复。PUBLISH 生成并公开发布所选类型的文章，将本轮所选图片设为公开并插入正文，首张用作封面。
-        客户端等待本轮处理结束后收到完整会话。相同请求重试时沿用原 requestId、正文、图片顺序、动作和类型；
+        私有文件不会随文章开放下载。客户端等待本轮处理结束后收到完整会话。重试时沿用原 requestId、正文、图片和文件的顺序、动作、类型和模型。
         已完成的请求直接返回当前会话。会话正忙、相同标识对应不同内容或旧请求处理权过期时返回 409。
       security: [{adminSession: []}]
       parameters:
@@ -494,7 +654,7 @@ paths:
       operationId: setArticleCommentSettings
       tags: [文章评论]
       summary: 设置文章是否接受新评论
-      description: 显式设置优先于文章类型默认值；关闭只停止新发，不影响原有公开评论。
+      description: 所有文章默认接受新评论。站主可逐篇关闭或重新开启，关闭后已审核的公开评论仍可阅读。
       security: [{adminSession: []}]
       parameters:
         - {$ref: '#/components/parameters/Id'}
@@ -905,9 +1065,25 @@ paths:
       summary: 分页查看本人文章
       security:
         - adminSession: []
-      description: 默认只列出未回收的记录。按更新时间和 ID 倒序，列表项包含正文和当前版本。
+      description: 默认只列出未回收的记录。所有条件共同生效，先筛选并统计结果，再按更新时间和 ID 倒序分页。列表项包含正文和当前版本。
       parameters:
         - $ref: '#/components/parameters/InTrash'
+        - name: shelf
+          in: query
+          description: 草稿、成稿或回收站。成稿包含已发布（含私密）与已下线。inTrash 为 true 时，只能省略 shelf 或传 trash。
+          schema: {type: string, enum: [drafts, finished, trash]}
+        - name: type
+          in: query
+          description: 文章类型。省略时不限制类型。
+          schema: {type: string, enum: [TECH, LIFE, DIARY, PAGE]}
+        - name: visibility
+          in: query
+          description: 文章可见性。省略时同时返回公开和私密文章。
+          schema: {type: string, enum: [PUBLIC, PRIVATE]}
+        - name: q
+          in: query
+          description: 按标题做不区分大小写的字面子串搜索，忽略首尾空白。
+          schema: {type: string, maxLength: 200}
         - $ref: '#/components/parameters/Page'
         - $ref: '#/components/parameters/Size'
       responses:
@@ -1626,6 +1802,12 @@ paths:
         '409':
           $ref: '#/components/responses/Error409'
 components:
+  requestBodies:
+    StudioAiTaskSubmission:
+      required: true
+      content:
+        application/json:
+          schema: {$ref: '#/components/schemas/StudioAiSend'}
   securitySchemes:
     readerSession:
       type: apiKey
@@ -1638,6 +1820,11 @@ components:
       name: JSESSIONID
       description: 登录后由浏览器自动携带。
   parameters:
+    StudioAiTaskKey:
+      name: key
+      in: path
+      required: true
+      schema: {type: string, format: uuid}
     Page:
       name: page
       in: query
@@ -1700,6 +1887,17 @@ components:
         example: '1'
       required: true
   responses:
+    StudioAiTaskResult:
+      description: 站主自己的任务回执或当前状态。
+      content:
+        application/json:
+          schema:
+            type: object
+            required: [code, info, data]
+            properties:
+              code: {type: string, enum: ['0000']}
+              info: {type: string}
+              data: {$ref: '#/components/schemas/StudioAiTask'}
     OkStudioAiDetail:
       description: 会话摘要及按写入顺序排列的全部消息。
       content:
@@ -2552,6 +2750,30 @@ components:
               data:
                 $ref: '#/components/schemas/ToolAdmin'
   schemas:
+    StudioAiTask:
+      type: object
+      required: [conversationId, requestId, state, action, articleType, attempt, userMessageId]
+      properties:
+        conversationId: {type: integer, format: int64}
+        requestId: {type: string, format: uuid}
+        state: {type: string, enum: [QUEUED, RUNNING, DONE, FAILED]}
+        action: {type: string, enum: [CHAT, PUBLISH]}
+        articleType: {type: string, enum: [TECH, LIFE, DIARY]}
+        model: {type: string, nullable: true}
+        attempt: {type: integer}
+        error: {type: string, nullable: true}
+        userMessageId: {type: integer, format: int64}
+        assistantMessageId: {type: integer, format: int64, nullable: true}
+        articleSlug: {type: string, nullable: true}
+        submittedAt: {type: string, format: date-time}
+    StudioAiAttachment:
+      type: object
+      required: [id, name, mime, size]
+      properties:
+        id: {type: integer, format: int64}
+        name: {type: string}
+        mime: {type: string}
+        size: {type: integer, format: int64, description: 文件字节数。}
     StudioAiConversation:
       type: object
       required: [id, title, updatedAt]
@@ -2561,15 +2783,21 @@ components:
         updatedAt: {type: string, format: date-time}
     StudioAiMessage:
       type: object
-      required: [id, role, content, mediaIds, articleSlug, createdAt]
+      required: [id, role, content, mediaIds, attachments, articleSlug, createdAt]
       properties:
+        requestId: {type: string, description: 与这对用户和助手消息关联的原始请求编号。}
         id: {type: integer, format: int64}
         role: {type: string, enum: [user, assistant]}
+        model: {type: string, nullable: true, description: 此轮提交给网关的模型 ID。旧记录没有模型信息时为 null。}
         content: {type: string}
         mediaIds:
           type: array
           items: {type: integer, format: int64}
           description: 用户提交的图片按原顺序排列，助手回复返回空数组。
+        attachments:
+          type: array
+          items: {$ref: '#/components/schemas/StudioAiAttachment'}
+          description: 用户随消息提交的私有文件，按提交顺序排列。
         articleSlug:
           type: string
           nullable: true
@@ -2581,11 +2809,13 @@ components:
         - type: object
           required: [messages]
           properties:
+            latestTask: {allOf: [{$ref: '#/components/schemas/StudioAiTask'}], nullable: true, description: 优先显示正在处理的任务。}
+            failedTasks: {type: array, items: {$ref: '#/components/schemas/StudioAiTask'}}
             messages: {type: array, items: {$ref: '#/components/schemas/StudioAiMessage'}}
     StudioAiSend:
       type: object
       required: [requestId, action, articleType]
-      description: 正文与图片至少提供一项。同一会话中每次新发送生成一个 UUID，重试原消息时保留该 UUID。
+      description: 正文、图片或文件至少提供一项。图片和文件合计最多四个、总大小最多 12 MiB。同一会话中每次新发送生成一个 UUID，重试原消息时保留该 UUID。
       anyOf:
         - required: [content]
           properties:
@@ -2593,21 +2823,32 @@ components:
         - required: [mediaIds]
           properties:
             mediaIds: {type: array, minItems: 1, items: {type: integer, format: int64}}
+        - required: [attachmentIds]
+          properties:
+            attachmentIds: {type: array, minItems: 1, items: {type: integer, format: int64}}
       properties:
         requestId: {type: string, format: uuid, pattern: '^[0-9a-fA-F]{8}(?:-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}$'}
         action: {type: string, enum: [CHAT, PUBLISH]}
         articleType: {type: string, enum: [TECH, LIFE, DIARY], description: 对话和发布都需填写。}
+        model: {type: string, maxLength: 200, nullable: true, description: 可选的网关模型 ID。省略时沿用当前站主最近成功使用的模型，没有记录或确认下架时使用服务默认。重试始终沿用原请求的模型，显式更换同一请求的模型返回 409。}
         content:
           type: string
           nullable: true
-          description: 去除首尾空白后最多 12000 个 UTF-16 代码单元。仅发图片时可省略或置空。
+          description: 去除首尾空白后最多 12000 个 UTF-16 代码单元。仅发图片或文件时可省略或置空。
         mediaIds:
           type: array
           nullable: true
           maxItems: 4
           uniqueItems: true
           items: {type: integer, format: int64, minimum: 1}
-          description: 当前站主已就绪的 JPEG、PNG、WebP 或 GIF 媒体 ID，按引用顺序提交，合计不超过 12 MiB。
+          description: 当前站主已就绪的 JPEG、PNG、WebP 或 GIF 媒体 ID，按引用顺序提交。
+        attachmentIds:
+          type: array
+          nullable: true
+          maxItems: 4
+          uniqueItems: true
+          items: {type: integer, format: int64, minimum: 1}
+          description: 当前站主上传的私有文件 ID，第一次发送后只能在同一会话中使用。
     AnalyticsVisitorId:
       type: string
       format: uuid
@@ -2679,7 +2920,7 @@ components:
       type: object
       required: [open]
       properties:
-        open: {type: boolean, description: 新稿首次发布时默认技术和生活开放，日记和页面关闭。迁移时旧文章默认关闭。}
+        open: {type: boolean, description: 所有类型的新稿默认开启。升级时现有文章统一开启，之后保留站主逐篇设置。}
     CommentWrite:
       type: object
       required: [body]

@@ -1,6 +1,7 @@
 package daoha.top.test.dao;
 
 import daoha.top.infrastructure.dao.IArticleDao;
+import daoha.top.infrastructure.dao.IArticleDao.OwnedFilter;
 import daoha.top.infrastructure.dao.IArticleDao.PublicFilter;
 import daoha.top.infrastructure.dao.po.ArticlePO;
 import org.junit.jupiter.api.Test;
@@ -77,17 +78,18 @@ class ArticleMapperIT extends MapperIntegrationSupport {
         assertEquals(0, articles.moveToTrash(other, id, 5));
         assertEquals(1, articles.moveToTrash(owner, id, 5));
         assertNull(articles.findPublicById(id));
-        assertFalse(articles.listOwned(owner, null, null, false, 0, 10).stream()
+        assertFalse(articles.listOwned(owner, new OwnedFilter(false, List.of(), null, null, null), 0, 10).stream()
                 .anyMatch(row -> row.getId() == id));
-        assertEquals(1, articles.countOwned(owner, "DIARY", "PUBLISHED", true));
-        assertEquals(id, articles.listOwned(owner, "DIARY", "PUBLISHED", true, 0, 10).get(0).getId());
+        var removedDiaries = new OwnedFilter(true, List.of("PUBLISHED"), "DIARY", null, null);
+        assertEquals(1, articles.countOwned(owner, removedDiaries));
+        assertEquals(id, articles.listOwned(owner, removedDiaries, 0, 10).get(0).getId());
         ArticlePO trashed = articles.findOwnedById(owner, id);
         assertNotNull(trashed.getDeletedAt());
         assertEquals(0, articles.saveEdits(trashed));
         assertEquals(0, articles.restore(other, id, 6));
         assertEquals(1, articles.restore(owner, id, 6));
         assertEquals(7, articles.findPublicById(id).getVersion());
-        assertEquals(0, articles.countOwned(owner, null, null, true));
+        assertEquals(0, articles.countOwned(owner, new OwnedFilter(true, List.of(), null, null, null)));
     }
 
     @Test

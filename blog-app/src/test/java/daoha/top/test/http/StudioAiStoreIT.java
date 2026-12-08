@@ -36,7 +36,35 @@ class StudioAiStoreIT {
     @Autowired private ObjectMapper json;
 
     private StudioAiStore.Turn begin(long owner, long conversation, String key) {
-        return store.begin(owner, conversation, key, "写作请求 " + key, List.of(), "CHAT", null);
+        return store.begin(owner, conversation, key, "写作请求 " + key, List.of(), "CHAT", null, null, "gpt-4o");
+    }
+
+    @Test
+    void retryKeepsTheOriginalGatewayModelAndHistoryDoesNotGuessLegacyModels() {
+        try (var author = AdminHttpFixture.create(admins, http)) {
+            long owner = author.id();
+            long id = store.create(owner).id();
+            try {
+                var first = store.begin(owner, id, "A", "问题", List.of(), "CHAT", "TECH", null, "gpt-4o");
+                assertEquals("gpt-4o", first.model());
+                store.fail(owner, id, "A", first.lease());
+                assertEquals(SiteException.Kind.CONFLICT, assertThrows(SiteException.class, () ->
+                        store.begin(owner, id, "A", "问题", List.of(), "CHAT", "TECH", "gpt-4o-mini", "gpt-4o-mini")).kind());
+                var retry = store.begin(owner, id, "A", "问题", List.of(), "CHAT", "TECH", null, "gpt-4o-mini");
+                assertEquals("gpt-4o", retry.model());
+                store.finish(owner, id, "A", retry.lease(), "回答", null);
+                var second = store.begin(owner, id, "B", "追问", List.of(), "CHAT", "TECH", "gpt-4o-mini", "gpt-4o-mini");
+                store.finish(owner, id, "B", second.lease(), "第二次回答", null);
+                assertEquals(List.of("gpt-4o","gpt-4o","gpt-4o-mini","gpt-4o-mini"),
+                        store.history(owner,id).stream().map(StudioAiStore.Message::model).toList());
+                assertEquals("gpt-4o-mini", store.storedModel(owner, id, "B"));
+                jdbc.update("UPDATE studio_ai_turn SET model_id=NULL WHERE conversation_id=? AND request_id='A'", id);
+                assertNull(store.history(owner,id).get(0).model());
+                assertNull(store.begin(owner, id, "A", "问题", List.of(), "CHAT", "TECH", null, "gpt-4o-mini").model());
+            } finally {
+                jdbc.update("DELETE FROM studio_ai_conversation WHERE id=? AND owner_id=?", id, owner);
+            }
+        }
     }
 
     @Test
@@ -78,7 +106,7 @@ class StudioAiStoreIT {
                 store.finish(owner, id, won.key(), won.lease(), "已回答", null);
                 assertEquals("DONE", begin(owner, id, won.key()).state());
                 assertEquals(SiteException.Kind.CONFLICT, assertThrows(SiteException.class, () ->
-                        store.begin(owner, id, won.key(), "其他内容", List.of(), "CHAT", null)).kind());
+                        store.begin(owner, id, won.key(), "其他内容", List.of(), "CHAT", null, null, "gpt-4o")).kind());
                 var history = store.history(owner, id);
                 assertEquals(List.of("user", "assistant"), history.stream().map(StudioAiStore.Message::role).toList());
                 assertEquals(history, store.recentCompleted(owner, id, 3));
@@ -127,15 +155,15 @@ class StudioAiStoreIT {
                 String longText = "前".repeat(140) + keyWord + "后".repeat(140);
                 for (int i = 0; i < 7; i++) {
                     String key = "done-" + i;
-                    var active = store.begin(owner, id, key, longText, List.of(), "CHAT", null);
+                    var active = store.begin(owner, id, key, longText, List.of(), "CHAT", null, null, "gpt-4o");
                     store.finish(owner, id, key, active.lease(), keyWord + "的回答" + i, null);
                 }
-                var failed = store.begin(owner, id, "failed", keyWord, List.of(), "CHAT", null);
+                var failed = store.begin(owner, id, "failed", keyWord, List.of(), "CHAT", null, null, "gpt-4o");
                 store.fail(owner, id, "failed", failed.lease());
-                store.begin(owner, id, "running", keyWord, List.of(), "CHAT", null);
+                store.begin(owner, id, "running", keyWord, List.of(), "CHAT", null, null, "gpt-4o");
                 long second = store.create(owner).id();
                 assertTrue(json.readTree(store.searchMemory(owner, second, keyWord, 1)).path("items").isEmpty());
-                var independent = store.begin(owner, second, "separate", keyWord, List.of(), "CHAT", null);
+                var independent = store.begin(owner, second, "separate", keyWord, List.of(), "CHAT", null, null, "gpt-4o");
                 store.finish(owner, second, "separate", independent.lease(), "独立会话", null);
                 assertEquals(SiteException.Kind.NOT_FOUND, assertThrows(SiteException.class, () ->
                         store.searchMemory(other.id(), id, keyWord, 1)).kind());

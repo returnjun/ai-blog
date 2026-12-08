@@ -8,10 +8,12 @@ import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.web.client.TestRestTemplate;
 import org.springframework.http.*;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
 
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.UUID;
 
 import static org.junit.jupiter.api.Assertions.*;
@@ -28,6 +30,7 @@ class ContentManagementHttpIT {
     @Test
     void privateDiaryExplicitPublicationOwnershipAndRecycle() {
         String slug = "it-" + UUID.randomUUID();
+        String readerEmail = slug + "@example.org";
         String publicDetail = "/api/v1/articles/" + slug;
         try (var author = AdminHttpFixture.create(admins, http); var other = AdminHttpFixture.create(admins, http)) {
             try {
@@ -57,6 +60,15 @@ class ContentManagementHttpIT {
                 var privateFinal = ok(call(author, HttpMethod.POST, path + "/publish", Map.of("version", 1)));
                 assertEquals("PUBLISHED", privateFinal.path("status").asText());
                 assertEquals(404, http.getForEntity(publicDetail, JsonNode.class).getStatusCode().value());
+                var reader = readerSession(readerEmail);
+                assertEquals(404, http.exchange(publicDetail, HttpMethod.GET,
+                        new HttpEntity<>(reader), JsonNode.class).getStatusCode().value());
+                assertEquals(401, http.exchange(ADMIN + "?visibility=PRIVATE", HttpMethod.GET,
+                        new HttpEntity<>(reader), JsonNode.class).getStatusCode().value());
+                assertEquals(404, call(other, HttpMethod.GET, path, null).getStatusCode().value());
+                assertEquals("明确保存后展示的内容", ok(call(author, HttpMethod.GET, path, null)).path("bodyMarkdown").asText());
+                assertEquals(0, ok(http.getForEntity("/api/v1/articles?type=DIARY&categoryId=" + categoryId,
+                        JsonNode.class)).path("total").asInt());
                 draft.put("version", 2);
                 draft.put("visibility", "PUBLIC");
                 assertEquals(409, call(author, HttpMethod.PUT, path + "/autosave", draft).getStatusCode().value());
@@ -87,8 +99,92 @@ class ContentManagementHttpIT {
             } finally {
                 jdbc.update("DELETE FROM article WHERE owner_id=?", author.id());
                 jdbc.update("DELETE FROM category WHERE slug=?", slug);
+                jdbc.update("DELETE s FROM reader_session s JOIN reader_account r ON r.id=s.reader_id WHERE r.email=?", readerEmail);
+                jdbc.update("DELETE FROM reader_account WHERE email=?", readerEmail);
             }
         }
+    }
+
+    @Test
+    void filtersOwnArticlesByTitleTypeAndVisibilityBeforeCountingAndPagination() {
+        String marker = "Review-" + UUID.randomUUID();
+        String keyword = "  " + marker.toLowerCase(java.util.Locale.ROOT) + "%_  ";
+        try (var author = AdminHttpFixture.create(admins, http); var other = AdminHttpFixture.create(admins, http)) {
+            try {
+                var published = finish(article(author, marker + "%_ 已定稿", "TECH", "PRIVATE", ""), author, "publish");
+                var offline = finish(article(author, marker + "%_ 已下线", "TECH", "PRIVATE", ""), author, "publish");
+                offline = finish(offline, author, "offline");
+                var draft = article(author, marker + "%_ 草稿", "TECH", "PRIVATE", "");
+                var removed = finish(article(author, marker + "%_ 回收记录", "TECH", "PRIVATE", ""), author, "trash");
+                finish(article(author, marker + "%_ 生活", "LIFE", "PRIVATE", ""), author, "publish");
+                finish(article(author, marker + "%_ 公开", "TECH", "PUBLIC", ""), author, "publish");
+                finish(article(author, marker + "XYZ 标题不匹配", "TECH", "PRIVATE", marker + "%_"), author, "publish");
+                var separateOwner = finish(article(other, marker + "%_ 另一位站主", "TECH", "PRIVATE", ""), other, "publish");
+
+                String filters = "&type=TECH&visibility=PRIVATE";
+                var first = searchArticles(author, "shelf=finished" + filters + "&size=1&page=1", keyword);
+                var second = searchArticles(author, "shelf=finished" + filters + "&size=1&page=2", keyword);
+                var third = searchArticles(author, "shelf=finished" + filters + "&size=1&page=3", keyword);
+                assertEquals(2, first.path("total").asInt());
+                assertEquals(2, second.path("total").asInt());
+                assertEquals(2, third.path("total").asInt());
+                assertEquals(1, first.path("items").size());
+                assertEquals(1, second.path("items").size());
+                assertTrue(third.path("items").isEmpty());
+                assertEquals(Set.of(id(published), id(offline)), Set.of(id(first.path("items").get(0)), id(second.path("items").get(0))));
+                assertOnly(draft, searchArticles(author, "shelf=drafts" + filters, keyword));
+                assertOnly(removed, searchArticles(author, "shelf=trash" + filters, keyword));
+                assertOnly(removed, searchArticles(author, "inTrash=true" + filters, keyword));
+                assertOnly(separateOwner, searchArticles(other, "shelf=finished" + filters, keyword));
+                assertEquals(3, searchArticles(author, "type=TECH&visibility=PRIVATE", keyword).path("total").asInt());
+                assertEquals(0, jdbc.queryForObject("SELECT COUNT(*) FROM article WHERE id=? AND owner_id=?", Integer.class,
+                        id(separateOwner), author.id()));
+                for (String invalid : List.of("shelf=unknown", "shelf=finished&inTrash=true", "type=OTHER", "visibility=OTHER")) {
+                    assertEquals(HttpStatus.BAD_REQUEST, call(author, HttpMethod.GET, ADMIN + "?" + invalid, null).getStatusCode());
+                }
+            } finally {
+                jdbc.update("DELETE FROM article WHERE owner_id IN (?,?)", author.id(), other.id());
+            }
+        }
+    }
+
+    private HttpHeaders readerSession(String email) {
+        String password = UUID.randomUUID().toString();
+        jdbc.update("INSERT INTO reader_account(email,nickname,status,password_hash) VALUES(?,?,'ACTIVE',?)",
+                email, "测试读者", new BCryptPasswordEncoder().encode(password));
+        var login = http.exchange("/api/v1/reader/session", HttpMethod.POST,
+                new HttpEntity<>(Map.of("email", email, "password", password), AdminHttpFixture.writeHeaders()), JsonNode.class);
+        ok(login);
+        String cookie = login.getHeaders().getFirst(HttpHeaders.SET_COOKIE);
+        assertNotNull(cookie);
+        var headers = new HttpHeaders();
+        headers.set(HttpHeaders.COOKIE, cookie.split(";", 2)[0]);
+        return headers;
+    }
+
+    private JsonNode article(AdminHttpFixture owner, String title, String type, String visibility, String body) {
+        return ok(call(owner, HttpMethod.POST, ADMIN, Map.of("title", title, "articleType", type,
+                "visibility", visibility, "bodyMarkdown", body)));
+    }
+
+    private JsonNode finish(JsonNode source, AdminHttpFixture owner, String action) {
+        return ok(call(owner, HttpMethod.POST, ADMIN + "/" + id(source) + "/" + action,
+                Map.of("version", source.path("version").asInt())));
+    }
+
+    private JsonNode searchArticles(AdminHttpFixture owner, String params, String term) {
+        return ok(http.exchange(ADMIN + "?" + params + "&q={term}", HttpMethod.GET,
+                new HttpEntity<>(owner.headers()), JsonNode.class, term));
+    }
+
+    private static long id(JsonNode article) {
+        return article.path("id").asLong();
+    }
+
+    private static void assertOnly(JsonNode article, JsonNode result) {
+        assertEquals(1, result.path("total").asInt());
+        assertEquals(1, result.path("items").size());
+        assertEquals(id(article), id(result.path("items").get(0)));
     }
 
     @Test

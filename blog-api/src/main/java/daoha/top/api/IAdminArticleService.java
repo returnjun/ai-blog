@@ -5,7 +5,8 @@ import daoha.top.api.response.Response;
 
 /** 已登录管理员的文章写作与状态管理契约。 */
 public interface IAdminArticleService {
-    Response<PageDTO<ManagedArticleDTO>> list(boolean inTrash, int page, int size);
+    Response<PageDTO<ManagedArticleDTO>> list(boolean inTrash, String shelf, String type, String visibility,
+                                             String titleQuery, int page, int size);
     Response<ManagedArticleDTO> detail(long id);
     Response<ManagedArticleDTO> create(ArticleWriteDTO input);
     Response<ManagedArticleDTO> save(long id, ArticleWriteDTO input);

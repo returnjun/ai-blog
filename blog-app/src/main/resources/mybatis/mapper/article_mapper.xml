@@ -46,11 +46,15 @@
     <sql id="ownedFilter">
         owner_id = #{ownerId}
         <choose>
-            <when test="inTrash">AND deleted_at IS NOT NULL</when>
+            <when test="filter.inTrash">AND deleted_at IS NOT NULL</when>
             <otherwise>AND deleted_at IS NULL</otherwise>
         </choose>
-        <if test="articleType != null">AND article_type = #{articleType}</if>
-        <if test="status != null">AND status = #{status}</if>
+        <if test="filter.articleType != null">AND article_type = #{filter.articleType}</if>
+        <if test="filter.visibility != null">AND visibility = #{filter.visibility}</if>
+        <if test="!filter.statuses.isEmpty()">
+            AND status IN <foreach collection="filter.statuses" item="status" open="(" separator="," close=")">#{status}</foreach>
+        </if>
+        <if test="filter.title != null">AND LOCATE(LOWER(#{filter.title}), LOWER(title)) > 0</if>
     </sql>
 
     <select id="listOwned" resultMap="ArticleMap">
@@ -142,7 +146,6 @@
 
     <update id="publish">
         UPDATE article SET status = 'PUBLISHED', published_at = COALESCE(published_at, UTC_TIMESTAMP(6)),
-                           comments_open = COALESCE(comments_open, article_type IN ('TECH', 'LIFE')),
                            version = version + 1
         WHERE <include refid="ownedVersion"/> AND deleted_at IS NULL AND status IN ('DRAFT', 'OFFLINE')
     </update>

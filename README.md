@@ -4,7 +4,7 @@
 
 ## 本地启动
 
-需要 JDK 17、Maven（推荐 3.9.x）和 MySQL。开发环境使用 `127.0.0.1:3306/personal_site`。新库依次执行[建库](docs/dev-ops/mysql/sql/00_create_personal_site.sql)、[基础七表](docs/dev-ops/mysql/sql/personal_site_v1_7_tables.sql)、[读者与评论](docs/dev-ops/mysql/sql/02_reader_discussion.sql)、[阅读统计](docs/dev-ops/mysql/sql/03_reading_metrics.sql)、[写作台 AI 会话](docs/dev-ops/mysql/sql/04_studio_ai.sql)。已有库按顺序补齐尚未执行的迁移，每个脚本只运行一次。升级时暂停写入。历史文章保留并默认关闭新留言，可在文章编辑页逐篇开启。Docker 新数据卷按同一顺序初始化。
+需要 JDK 17、Maven（推荐 3.9.x）和 MySQL。开发环境使用 `127.0.0.1:3306/personal_site`。新库依次执行[建库](docs/dev-ops/mysql/sql/00_create_personal_site.sql)、[基础七表](docs/dev-ops/mysql/sql/personal_site_v1_7_tables.sql)、[读者与评论](docs/dev-ops/mysql/sql/02_reader_discussion.sql)、[阅读统计](docs/dev-ops/mysql/sql/03_reading_metrics.sql)、[写作台 AI 会话](docs/dev-ops/mysql/sql/04_studio_ai.sql)、[对话模型记录](docs/dev-ops/mysql/sql/05_studio_ai_model.sql)、[默认开启文章评论](docs/dev-ops/mysql/sql/06_article_comments_default_open.sql)、[对话文件附件](docs/dev-ops/mysql/sql/07_studio_ai_attachments.sql)、[后台对话与发布](docs/dev-ops/mysql/sql/08_studio_ai_tasks.sql)。已有库按顺序补齐尚未执行的迁移，每个脚本只运行一次。升级时暂停写入。升级会一次性开启现有文章的评论，之后可在文章编辑页逐篇关闭。Docker 新数据卷按同一顺序初始化。
 
 本地站主建好后，可选用[2025 年下半年阅读归档](docs/dev-ops/mysql/sql/personal_site_archive_2025_h2.sql)填充首页、作品集和工具目录。脚本默认使用 `admin`，可在同一数据库连接中设置 `@archive_owner_login` 指定已有站主。重复执行会按网址标识跳过已导入的内容。
 
@@ -45,7 +45,7 @@ Windows 下在项目根目录运行[启动脚本](start-local.ps1)。第一次�
 | 统计 `analytics` | `GET /analytics/articles/{slug}` 查询累计阅读量、本文在线和全站在线；`GET /analytics/site` 只查询全站在线。访客页面展示成功后向 `/analytics/visit` 或 `/analytics/heartbeat` 上报。 | 写作台预览不触发上报。 |
 | 配置 `settings` | `GET /settings` 读取站名、简介、网站时区与每页条数。 | `GET /admin/settings` 查看配置，`PUT /admin/settings/{key}` 按键保存。每页条数支持 1–100，站点时区使用有效时区名称。设置页用 `GET /admin/settings/storage-providers` 读取本次部署已启用的存储方式。 |
 
-读者和站主写请求（含注册、登录、上传）须同源，并带 `X-Blog-Request: 1`。非法输入返回 400，未登录返回 401，来源校验失败返回 403，状态冲突返回 409，限频返回 429。文章改为私密、下线或回收后，公开详情及评论接口统一返回 404。关闭新评论时仍可阅读已审核的留言。新技术、生活文章首次发布默认开启评论，日记与独立页默认关闭，站主可以明确覆盖。
+读者和站主写请求（含注册、登录、上传）须同源，并带 `X-Blog-Request: 1`。非法输入返回 400，未登录返回 401，来源校验失败返回 403，状态冲突返回 409，限频返回 429。文章改为私密、下线或回收后，公开详情及评论接口统一返回 404。关闭新评论时仍可阅读已审核的留言。技术、生活、日记和独立页从新建起均默认接受评论。站主可逐篇关闭或重新开启，改类型和重新发布均保留该选择。
 
 ### 阅读量与在线人数
 
@@ -74,11 +74,17 @@ personal-site.reader.mail-from=your-mailbox@example.com
 
 未配置可投递的 SMTP 时，需要实际发信的请求会返回 503。对外部署使用 HTTPS，并在 TLS 终止代理之后设置 `PERSONAL_SITE_READER_SECURE_COOKIE=true`。应用默认仅信任回环代理提供的客户端地址；当前独立前端按 TCP 客户端地址重建转发头。部署为其他拓扑时应让入口代理清理外部转发头，并在 Tomcat 中配置实际受信任的代理地址。
 
-### 写作台 AI 助手
+### 写作台对话
 
-站主登录后打开 `/admin/ai`，新建会话或继续已有会话。“对话”支持查询本站文章和作品，包括本站主的草稿、私密和已回收内容。消息、附件引用和发布结果保存在 MySQL，按站主和会话隔离。最近的对话随请求发送，需要更早内容时，模型可以向前翻阅当前会话。
+站主登录后，点击“工作台”下方的“对话”（`/admin/ai`）。直接输入即可开始聊天，也可以从最近对话中接着聊。按 Enter 发送，Shift + Enter 换行。“对话”支持查询本站文章和作品，包括本站主的草稿、私密和已回收内容。消息、附件引用和发布结果保存在 MySQL，按站主和会话隔离。最近的消息随请求发送，需要更早内容时，模型可以向前翻阅当前会话。
 
-在输入框写下大意，选择技术、生活或日记，点击“生成并发布”即可取得访客文章链接。可以只用文字，也可以选择最多四张图片，合计不超过 12 MiB。助手会将本轮所选图片发给模型看图。发布成功后，这些图片及新文章一并对访客公开。历史消息中的图片可以重新选入本轮。网络中断后使用“重试原请求”可取回已提交的结果。
+想发文章时，切换到“发布”，写下大意，选择技术、生活或日记，再点击“发布文章”。文件可以从电脑直接拖进对话窗口，也可以用输入框旁的加号选择。图片和普通文件每条消息合计最多四个，总大小不超过 12 MiB。发送前可以移除附件，发送后可以从历史消息下载原文件。普通文件始终私有；在发布模式下，文件中的资料可能被写进公开正文。助手会将本轮所选图片发给模型看图，也可以只用文字发布。发布成功后会给出访客文章链接，所选图片随文章公开。模型能读取 UTF-8 文本和 DOCX 正文。已安装 pdftotext 时还可读取 PDF 前 24 页的文字层，扫描件不做 OCR。其他二进制文件保留原件供下载。历史附件可以重新选入同一对话，网络中断后可以重试原消息。未发送的普通文件暂存 7 天。
+
+点击发送或发布后，写作台会显示是否已受理。受理后，即使离开页面或关闭浏览器，正在运行的博客后端仍会继续处理。回来打开同一对话即可看进度、文章链接或失败原因。网络中断后先核对状态，失败任务只有在站主手动重试时才会再次执行。处理期间后端进程中断时，已开始且结果不确定的任务超时后允许手动重试，不会自动重复投递。
+
+配图在送给模型识别时会按需缩小，以减少网关等待时间。媒体库和访客文章仍使用上传的原图。发布任务给模型最多七分钟处理；若网关或所选模型仍未完成，回到对话可以查看失败提示并决定是否重试。
+
+点击对话页顶部的模型名称即可搜索和切换网关模型。默认沿用当前站主上一次成功对话或发布所用的模型，新对话和其他浏览器都遵循这条规则。手动选的模型只用于当前待发消息；成功后才成为新的默认。只点选、发送失败或重试已完成的消息都不会改变最近使用记录。没有成功记录或最近的模型已经下架时，使用服务配置的默认模型。助手回复旁显示该轮提交给网关的模型 ID，旧记录没有模型信息时保持留空。网关目录列出的模型不一定都支持聊天、工具调用或看图。
 
 后端默认使用 `http://127.0.0.1:8899/v1/chat/completions` 和 `gpt-4o`。部署时配置 `PERSONAL_SITE_AI_API_KEY`，也可以把 `personal-site.ai.api-key` 放入 Git 忽略的本地开发配置。需要变更网关或模型时，设置 `personal-site.ai.endpoint` 和 `personal-site.ai.model`。模型服务会收到本轮提示、选中的图片、对话上下文和按需读取的资料。
 
@@ -186,7 +192,7 @@ article = await api(`/admin/articles/${article.id}/publish`, {
 
 ## 回归验证
 
-在独立 MySQL 测试库执行基础七表、读者评论、阅读统计和写作台 AI 会话迁移。若与开发库位于同一实例，准备测试副本时把建库语句和基础脚本的 `USE` 指向测试库，在同一测试库运行三个迁移，然后将 `SPRING_DATASOURCE_URL` 指向该库。设置数据库凭据以及 `BLOG_TEST_INBOX_PYTHON`（Python 3.8–3.11 可执行文件路径）后运行。读者集成测试会打开临时回环 SMTP 端口，将真实邮件投递到本次测试的临时收件目录。
+在独立 MySQL 测试库执行基础七表、读者评论、阅读统计、写作台 AI 会话、模型记录、默认开启文章评论、对话文件附件和后台任务迁移。若与开发库位于同一实例，准备测试副本时把建库语句和基础脚本的 `USE` 指向测试库，在同一测试库运行后续迁移，然后将 `SPRING_DATASOURCE_URL` 指向该库。设置数据库凭据以及 `BLOG_TEST_INBOX_PYTHON`（Python 3.8–3.11 可执行文件路径）后运行。读者集成测试会打开临时回环 SMTP 端口，将真实邮件投递到本次测试的临时收件目录。
 
 ```powershell
 mvn -pl blog-app -am "-Dtest=*IT" "-Dsurefire.failIfNoSpecifiedTests=false" test
