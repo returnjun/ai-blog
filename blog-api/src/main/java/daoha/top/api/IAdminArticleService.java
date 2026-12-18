@@ -11,5 +11,8 @@ public interface IAdminArticleService {
     Response<ManagedArticleDTO> create(ArticleWriteDTO input);
     Response<ManagedArticleDTO> save(long id, ArticleWriteDTO input);
     Response<ManagedArticleDTO> autosave(long id, ArticleWriteDTO input);
+    Response<ManagedArticleDTO> schedule(ArticleWriteDTO input);
+    Response<ManagedArticleDTO> reschedule(long id, ArticleWriteDTO input);
+    Response<ManagedArticleDTO> cancelSchedule(long id, ArticleVersionDTO input);
     Response<ManagedArticleDTO> transition(long id, String action, ArticleVersionDTO version);
 }

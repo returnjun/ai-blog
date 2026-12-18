@@ -69,8 +69,8 @@ public class ArticleRepository implements IArticleRepository {
     }
 
     @Override
-    public long createDraft(long owner, ArticleContent content) {
-        ArticlePO row = writable(owner, content);
+    public long createDraft(long owner, ArticleContent content, Instant draftPublishedAt) {
+        ArticlePO row = writable(owner, content, draftPublishedAt);
         try {
             articleDao.insertDraft(row);
             return row.getId();
@@ -80,8 +80,10 @@ public class ArticleRepository implements IArticleRepository {
     }
 
     @Override
-    public boolean save(long owner, long id, int version, ArticleContent content, boolean autosave) {
-        ArticlePO row = writable(owner, content);
+    public boolean save(long owner, long id, int version, ArticleContent content, boolean autosave,
+                        Instant publishedAt, Instant draftPublishedAt) {
+        ArticlePO row = writable(owner, content, draftPublishedAt);
+        row.setPublishedAt(databaseTime(publishedAt));
         row.setId(id);
         row.setVersion(version);
         try {
@@ -109,7 +111,48 @@ public class ArticleRepository implements IArticleRepository {
         };
     }
 
-    private ArticlePO writable(long owner, ArticleContent content) {
+    @Override
+    public boolean publishPublic(long owner, long id, int version, Instant publishedAt) {
+        return articleDao.publishPublic(owner, id, version, databaseTime(publishedAt)) == 1;
+    }
+
+    @Override
+    public boolean schedule(long owner, long id, int version, ArticleContent content, Instant at, List<Long> publicMedia) {
+        ArticlePO row = writable(owner, content, null);
+        row.setId(id);
+        row.setVersion(version);
+        row.setScheduledAt(databaseTime(at));
+        row.setScheduledMedia(JSON.toJSONString(publicMedia == null ? List.of() : publicMedia));
+        try {
+            return articleDao.schedule(row) == 1;
+        } catch (DataIntegrityViolationException e) {
+            throw writeConflict(e);
+        }
+    }
+
+    @Override
+    public boolean cancelSchedule(long owner, long id, int version) {
+        return articleDao.cancelSchedule(owner, id, version) == 1;
+    }
+
+    @Override
+    public List<DueArticle> due(int limit) {
+        return articleDao.due(limit).stream()
+                .map(row -> new DueArticle(row.getOwnerId(), row.getId(), row.getVersion()))
+                .toList();
+    }
+
+    @Override
+    public boolean publishDue(long owner, long id, int version) {
+        return articleDao.publishDue(owner, id, version) == 1;
+    }
+
+    @Override
+    public boolean failSchedule(long owner, long id, int version) {
+        return articleDao.failSchedule(owner, id, version) == 1;
+    }
+
+    private ArticlePO writable(long owner, ArticleContent content, Instant draftPublishedAt) {
         ArticlePO row = new ArticlePO();
         row.setOwnerId(owner);
         row.setSlug(content.slug());
@@ -122,6 +165,7 @@ public class ArticleRepository implements IArticleRepository {
         row.setTags(JSON.toJSONString(content.tags()));
         row.setVisibility(content.visibility());
         row.setContentDate(content.contentDate());
+        row.setDraftPublishedAt(databaseTime(draftPublishedAt));
         row.setFeaturedRank(content.featuredRank());
         return row;
     }
@@ -130,8 +174,15 @@ public class ArticleRepository implements IArticleRepository {
         var content = new ArticleContent(row.getSlug(), row.getArticleType(), row.getTitle(), row.getSummary(),
                 row.getBodyMarkdown(), row.getCategoryId(), row.getCoverMediaId(),
                 JSON.parseArray(row.getTags(), String.class), row.getVisibility(), row.getContentDate(), row.getFeaturedRank());
+        List<Long> approvals = row.getScheduledMedia() == null ? List.of()
+                : List.copyOf(JSON.parseArray(row.getScheduledMedia(), Long.class));
         return new ManagedArticle(row.getId(), content, row.getStatus(), row.getVersion(), utc(row.getCreatedAt()),
-                utc(row.getUpdatedAt()), utc(row.getPublishedAt()), utc(row.getDeletedAt()));
+                utc(row.getUpdatedAt()), utc(row.getPublishedAt()), utc(row.getDeletedAt()), utc(row.getDraftPublishedAt()),
+                utc(row.getScheduledAt()), approvals, row.isScheduleFailed());
+    }
+
+    private LocalDateTime databaseTime(Instant time) {
+        return time == null ? null : LocalDateTime.ofInstant(time, ZoneOffset.UTC);
     }
 
     private Instant utc(LocalDateTime time) {

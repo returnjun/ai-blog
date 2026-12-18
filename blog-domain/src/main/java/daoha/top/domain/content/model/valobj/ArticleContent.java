@@ -18,6 +18,11 @@ public record ArticleContent(String slug, String articleType, String title, Stri
         return type != null && TYPES.contains(type);
     }
 
+    public ArticleContent withVisibility(String value) {
+        return new ArticleContent(slug, articleType, title, summary, bodyMarkdown, categoryId,
+                coverMediaId, tags, value, contentDate, featuredRank);
+    }
+
     /** 去除标签首尾空白、空项和重复项，保留首次出现顺序。 */
     public ArticleContent validated(boolean creating) {
         String address = creating && (slug == null || slug.isBlank()) ? "draft-" + UUID.randomUUID() : slug;

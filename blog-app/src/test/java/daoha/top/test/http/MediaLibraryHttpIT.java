@@ -15,13 +15,22 @@ import org.springframework.test.context.DynamicPropertySource;
 import org.springframework.util.LinkedMultiValueMap;
 
 import javax.imageio.ImageIO;
+import javax.sound.sampled.AudioFileFormat;
+import javax.sound.sampled.AudioFormat;
+import javax.sound.sampled.AudioInputStream;
+import javax.sound.sampled.AudioSystem;
 import java.awt.image.BufferedImage;
+import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import java.util.concurrent.TimeUnit;
 
 import static org.junit.jupiter.api.Assertions.*;
 
@@ -90,7 +99,8 @@ class MediaLibraryHttpIT {
                 jdbc.update("UPDATE media_asset SET status='DELETING' WHERE id=? AND owner_id=?", id, owner.id());
                 assertEquals(409, action(owner, HttpMethod.DELETE, adminPath, null).getStatusCode().value());
                 assertTrue(Files.exists(file));
-                jdbc.update("DELETE FROM article WHERE owner_id=? AND slug=?", owner.id(), slug);
+                jdbc.update("UPDATE article SET body_markdown=? WHERE owner_id=? AND slug=?",
+                        "![外链](https://cdn.example.org/media/"+id+")", owner.id(), slug);
                 assertEquals(200, action(owner, HttpMethod.DELETE, adminPath, null).getStatusCode().value());
                 assertFalse(Files.exists(file));
                 assertEquals(0, jdbc.queryForObject("SELECT COUNT(*) FROM media_asset WHERE id=?", Integer.class, id));
@@ -180,7 +190,120 @@ class MediaLibraryHttpIT {
         }
     }
 
+    @Test
+    void playlistRespectsOwnershipVisibilityVersionAndByteRanges() throws Exception {
+        String playlist = "/api/v1/admin/music";
+        var wave = new ByteArrayOutputStream();
+        byte[] samples = new byte[8000];
+        for (int i = 0; i < samples.length; i++) samples[i] = (byte) (127 * Math.sin(2 * Math.PI * 440 * i / 8000));
+        try (var audio = new AudioInputStream(new ByteArrayInputStream(samples),
+                new AudioFormat(8000, 8, 1, true, false), samples.length)) {
+            AudioSystem.write(audio, AudioFileFormat.Type.WAVE, wave);
+        }
+        try (var owner = AdminHttpFixture.create(admins, http); var other = AdminHttpFixture.create(admins, http)) {
+            try {
+                long id = upload(owner, playlist + "/upload", "试音.wav", MediaType.APPLICATION_OCTET_STREAM,
+                        wave.toByteArray()).path("id").asLong();
+                assertEquals(404, read(id, null).getStatusCode().value());
+                var songs = List.of(Map.of("mediaId", id, "title", "试音", "artist", "邮局"));
+                var request = Map.of("version", 0, "tracks", songs, "visibilityChanges", Map.of(Long.toString(id), "PUBLIC"));
+                assertEquals(400, action(other, HttpMethod.PUT, playlist, request).getStatusCode().value());
+                var saved = ok(action(owner, HttpMethod.PUT, playlist, request));
+                assertEquals(1, saved.path("version").asLong());
+                assertEquals(saved, ok(action(owner, HttpMethod.GET, playlist, null)));
+                assertTrue(ok(http.getForEntity("/api/v1/music", JsonNode.class)).findValues("mediaId").stream()
+                        .anyMatch(value -> value.asLong() == id));
+                var range = new HttpHeaders();
+                range.setRange(List.of(HttpRange.createByteRange(128, 800)));
+                var part = http.exchange("/media/" + id, HttpMethod.GET, new HttpEntity<Void>(range), byte[].class);
+                assertEquals(206, part.getStatusCode().value());
+                assertEquals("bytes 128-800/" + wave.size(), part.getHeaders().getFirst(HttpHeaders.CONTENT_RANGE));
+                assertArrayEquals(Arrays.copyOfRange(wave.toByteArray(), 128, 801), part.getBody());
+                assertEquals(409, action(owner, HttpMethod.DELETE, ADMIN + "/" + id, null).getStatusCode().value());
+                ok(action(owner, HttpMethod.PUT, ADMIN + "/" + id + "/visibility", Map.of("visibility", "PRIVATE")));
+                assertEquals(409, action(owner, HttpMethod.PUT, playlist, request).getStatusCode().value());
+                assertEquals(404, read(id, null).getStatusCode().value());
+                assertTrue(ok(http.getForEntity("/api/v1/music", JsonNode.class)).findValues("mediaId").stream()
+                        .noneMatch(value -> value.asLong() == id));
+                ok(action(owner, HttpMethod.PUT, playlist, Map.of("version", 1, "tracks", List.of())));
+                ok(action(owner, HttpMethod.DELETE, ADMIN + "/" + id, null));
+            } finally {
+                jdbc.update("DELETE FROM site_setting WHERE setting_key=?", "music.playlist." + owner.id());
+                jdbc.update("DELETE FROM media_asset WHERE owner_id=?", owner.id());
+            }
+        }
+    }
+
+    @Test
+    void importMp4KeepsOnlySoundAndNeverPublishesTheSourceVideo() throws Exception {
+        String music = "/api/v1/admin/music";
+        byte[] movie = sampleMp4(true);
+        byte[] silent = sampleMp4(false);
+        try (var owner = AdminHttpFixture.create(admins, http); var other = AdminHttpFixture.create(admins, http)) {
+            try {
+                var invalid = postFile(owner, music + "/upload", "无声.mp4", MediaType.APPLICATION_OCTET_STREAM, silent);
+                assertEquals(400, invalid.getStatusCode().value());
+                assertTrue(invalid.getBody().path("info").asText().contains("没有音轨"));
+                assertEquals(0, ok(action(owner, HttpMethod.GET, ADMIN, null)).path("total").asInt());
+
+                var direct = upload(owner, music + "/upload", "视频.MP4", MediaType.APPLICATION_OCTET_STREAM, movie);
+                assertEquals("视频.m4a", direct.path("name").asText());
+                assertEquals("audio/mp4", direct.path("mime").asText());
+                assertEquals("PRIVATE", direct.path("visibility").asText());
+                assertEquals(1, ok(action(owner, HttpMethod.GET, ADMIN, null)).path("total").asInt());
+                long track = direct.path("id").asLong();
+                assertEquals(404, read(track, null).getStatusCode().value());
+                Path sound = Files.write(uploads.resolve("sound.m4a"), read(track, owner).getBody());
+                var check = new ProcessBuilder("ffprobe", "-v", "error", "-show_entries", "stream=codec_type",
+                        "-of", "csv=p=0", sound.toString()).start();
+                assertTrue(check.waitFor(10, TimeUnit.SECONDS));
+                assertEquals(0, check.exitValue());
+                assertEquals("audio", new String(check.getInputStream().readAllBytes(), StandardCharsets.UTF_8).strip());
+
+                var original = upload(owner, "原片.mp4", MediaType.APPLICATION_OCTET_STREAM, movie);
+                assertEquals("video/mp4", original.path("mime").asText());
+                long videoId = original.path("id").asLong();
+                String extract = music + "/extract/" + videoId;
+                assertEquals(404, action(other, HttpMethod.POST, extract, null).getStatusCode().value());
+                var audio = ok(action(owner, HttpMethod.POST, extract, null));
+                assertEquals("audio/mp4", audio.path("mime").asText());
+                long extractedId = audio.path("id").asLong();
+                assertNotEquals(videoId, extractedId);
+                ok(action(owner, HttpMethod.PUT, music, Map.of("version", 0,
+                        "tracks", List.of(Map.of("mediaId", extractedId, "title", "原片")),
+                        "visibilityChanges", Map.of(Long.toString(extractedId), "PUBLIC"))));
+                assertEquals(MediaType.parseMediaType("audio/mp4"), read(extractedId, null).getHeaders().getContentType());
+                assertEquals(404, read(videoId, null).getStatusCode().value());
+                assertArrayEquals(movie, read(videoId, owner).getBody());
+            } finally {
+                jdbc.update("DELETE FROM site_setting WHERE setting_key=?", "music.playlist." + owner.id());
+                jdbc.update("DELETE FROM media_asset WHERE owner_id=?", owner.id());
+            }
+        }
+    }
+
+    private byte[] sampleMp4(boolean withSound) throws Exception {
+        Path output = uploads.resolve(withSound ? "soundtrack.mp4" : "silent.mp4");
+        var args = new ArrayList<>(List.of("ffmpeg", "-nostdin", "-v", "error", "-f", "lavfi", "-i",
+                "testsrc2=duration=1:size=96x64:rate=5"));
+        if (withSound) args.addAll(List.of("-f", "lavfi", "-i", "sine=frequency=440:duration=1", "-c:a", "aac"));
+        args.addAll(List.of("-c:v", "mpeg4", output.toString()));
+        var process = new ProcessBuilder(args).inheritIO().start();
+        assertTrue(process.waitFor(10, TimeUnit.SECONDS));
+        assertEquals(0, process.exitValue());
+        return Files.readAllBytes(output);
+    }
+
     private JsonNode upload(AdminHttpFixture user, String filename, MediaType declaredType, byte[] bytes) {
+        return upload(user, ADMIN, filename, declaredType, bytes);
+    }
+
+    private JsonNode upload(AdminHttpFixture user, String endpoint, String filename, MediaType declaredType, byte[] bytes) {
+        return ok(postFile(user, endpoint, filename, declaredType, bytes));
+    }
+
+    private ResponseEntity<JsonNode> postFile(AdminHttpFixture user, String endpoint, String filename,
+                                              MediaType declaredType, byte[] bytes) {
         var resource = new ByteArrayResource(bytes) {
             @Override public String getFilename() { return filename; }
         };
@@ -190,7 +313,7 @@ class MediaLibraryHttpIT {
         body.add("file", new HttpEntity<>(resource, fileHeaders));
         HttpHeaders requestHeaders = user.headers();
         requestHeaders.setContentType(MediaType.MULTIPART_FORM_DATA);
-        return ok(http.exchange(ADMIN, HttpMethod.POST, new HttpEntity<>(body, requestHeaders), JsonNode.class));
+        return http.exchange(endpoint, HttpMethod.POST, new HttpEntity<>(body, requestHeaders), JsonNode.class);
     }
 
     private ResponseEntity<byte[]> read(long id, AdminHttpFixture user) {

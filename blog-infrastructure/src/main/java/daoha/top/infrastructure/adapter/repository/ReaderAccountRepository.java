@@ -22,6 +22,9 @@ public class ReaderAccountRepository implements IReaderAccountRepository {
         return Optional.ofNullable(dao.lock(email)).map(row -> new ReaderAccount(
                 row.getId(), row.getEmail(), row.getNickname(), row.getPasswordHash(), row.getStatus()));
     }
+    public String challengeHash(long id, ReaderChallenge purpose) {
+        return dao.challengeHash(id, purpose.name());
+    }
     public void replaceChallenge(long id, ReaderChallenge purpose, String hash) {
         dao.replaceChallenge(id, purpose.name(), hash);
     }

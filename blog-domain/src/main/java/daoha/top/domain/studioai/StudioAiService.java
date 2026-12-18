@@ -5,6 +5,7 @@ import daoha.top.domain.content.model.valobj.ArticleContent;
 import daoha.top.domain.content.service.ArticleManagementService;
 import daoha.top.domain.media.adapter.repository.IMediaAssetRepository;
 import daoha.top.domain.media.service.MediaLibraryService;
+import daoha.top.domain.media.service.MediaReferenceService;
 import daoha.top.domain.publication.model.valobj.PublicationAction;
 import daoha.top.types.exception.SiteException;
 import java.io.IOException;
@@ -20,11 +21,11 @@ public class StudioAiService {
     private static final Set<String> IMAGE_TYPES = Set.of("image/jpeg","image/png","image/webp","image/gif");
     private static final Set<String> ARTICLE_TYPES = Set.of("TECH","LIFE","DIARY");
     private static final Pattern ATTACHMENT = Pattern.compile("!\\[([^\\]\\r\\n]*)\\]\\(attachment:(\\d{1,3})\\)");
-    private static final Pattern LOCAL_MEDIA = Pattern.compile("/media/\\d+");
     private static final Pattern PRIVATE_FILES = Pattern.compile("/(?:api/v1/)?admin/ai/attachments(?:/|\\b)", Pattern.CASE_INSENSITIVE);
 
     public record Detail(StudioAiStore.Conversation conversation, List<StudioAiStore.Message> messages,
-                         Map<Long,StudioAiAttachments.Info> files, StudioAiStore.Task latestTask,List<StudioAiStore.Task> failedTasks) {}
+                         Map<Long,StudioAiAttachments.Info> files, StudioAiStore.Task latestTask,List<StudioAiStore.Task> failedTasks,
+                         List<StudioEditStore.Ticket> reviews) {}
     public record Models(String defaultModel, List<String> models, String lastUsedModel, String effectiveModel) {}
     private final StudioAiStore store;
     private final StudioAiModel model;
@@ -33,9 +34,15 @@ public class StudioAiService {
     private final IMediaAssetRepository assets;
     private final StudioAiAttachments attachments;
     private final TransactionTemplate transactions;
+    private final StudioEditService edits;
+    private final StudioWebSearch web;
+    private final StudioAgentService agent;
+    private final StudioAiConversationService conversations;
 
     public StudioAiService(StudioAiStore store, StudioAiModel model, ArticleManagementService articles,
-                           MediaLibraryService library, IMediaAssetRepository assets, StudioAiAttachments attachments, TransactionTemplate transactions) {
+                           MediaLibraryService library, IMediaAssetRepository assets, StudioAiAttachments attachments,
+                           TransactionTemplate transactions, StudioEditService edits, StudioWebSearch web, StudioAgentService agent,
+                           StudioAiConversationService conversations) {
         this.store = store;
         this.model = model;
         this.articles = articles;
@@ -43,16 +50,21 @@ public class StudioAiService {
         this.assets = assets;
         this.attachments = attachments;
         this.transactions = transactions;
+        this.edits = edits;
+        this.web = web;
+        this.agent = agent;
+        this.conversations = conversations;
     }
 
     public StudioAiStore.Conversation create(long owner) { return store.create(owner); }
     public List<StudioAiStore.Conversation> list(long owner) { return store.list(owner); }
+    public void delete(long owner, long id) { conversations.delete(owner, id); }
     @org.springframework.transaction.annotation.Transactional(readOnly=true,isolation=org.springframework.transaction.annotation.Isolation.REPEATABLE_READ)
     public Detail detail(long owner, long id) {
         var c=store.get(owner,id);
         var tasks=store.tasks(owner,id);
         return new Detail(c,store.history(owner,id),files(owner,id),tasks.isEmpty()?null:tasks.get(0),
-                tasks.stream().filter(t -> "FAILED".equals(t.state())).toList());
+                tasks.stream().filter(t -> "FAILED".equals(t.state())).toList(),edits.tickets(owner,id));
     }
     public Models models(long owner) {
         var catalog = model.catalog();
@@ -68,8 +80,12 @@ public class StudioAiService {
     }
     private Command command(String key,String text,List<Long> images,List<Long> attachmentIds,String action,String type,String requestedModel) {
         validKey(key);
-        if (!"CHAT".equals(action) && !"PUBLISH".equals(action)) throw SiteException.invalid("请选择对话或发布");
-        if (type == null || !ARTICLE_TYPES.contains(type)) throw SiteException.invalid("请选择有效的文章类型");
+        if (action==null) action="AUTO";
+        if ("AUTO".equals(action)) type=null;
+        else {
+            if (!"CHAT".equals(action) && !"PUBLISH".equals(action)) throw SiteException.invalid("无效的请求类型");
+            if (type == null || !ARTICLE_TYPES.contains(type)) throw SiteException.invalid("请选择有效的文章类型");
+        }
         String instruction = text == null ? "" : text.strip();
         var selected = ids(images);
         var fileIds = ids(attachmentIds);
@@ -96,7 +112,7 @@ public class StudioAiService {
         String resolved=resolveModel(owner,known,key,requestedModel);
         return transactions.execute(status -> {
             long conversation=id==null?store.initialConversation(owner,key):id;
-            var result=store.enqueue(owner,conversation,key,c.instruction(),c.images(),c.files(),action,type,requestedModel,resolved);
+            var result=store.enqueue(owner,conversation,key,c.instruction(),c.images(),c.files(),c.action(),c.type(),requestedModel,resolved);
             if("NEW".equals(result.state())) bind(owner,conversation,c);
             return store.task(owner,conversation,key);
         });
@@ -123,12 +139,12 @@ public class StudioAiService {
         var c=command(key,text,images,attachmentIds,action,type,requestedModel);
         String resolved=resolveModel(owner,id,key,requestedModel);
         var turn=transactions.execute(status -> {
-            var started=store.begin(owner,id,key,c.instruction(),c.images(),c.files(),action,type,requestedModel,resolved);
+            var started=store.begin(owner,id,key,c.instruction(),c.images(),c.files(),c.action(),c.type(),requestedModel,resolved);
             if(!"DONE".equals(started.state())) bind(owner,id,c);
             return started;
         });
         if(!"DONE".equals(turn.state())) execute(new StudioAiStore.Work(owner,id,key,c.instruction(),c.images(),c.files(),
-                action,type,turn.model(),turn.lease()));
+                c.action(),c.type(),turn.model(),turn.lease()));
         return detail(owner,id);
     }
 
@@ -141,19 +157,31 @@ public class StudioAiService {
             var history = store.recentCompleted(owner, id, 24);
             var metadata = files(owner, id);
             var fileContext = new StudioAiFileContext(owner, attachments, metadata);
-            var answer = model.respond(work.model(), context(history, metadata), fileContext.instruction(work.text(), fileIds),
-                    readImages(owner, selected), publish, type, tools(owner, id, metadata, fileContext));
+            String instruction = fileContext.instruction(work.text(), fileIds);
+            if ("AUTO".equals(work.action())) {
+                agent.run(work,history,context(history,metadata),instruction,
+                        query -> tools(owner,id,metadata,fileContext,query), images -> readImages(owner,images));
+                return;
+            }
+            if (!publish && !selected.isEmpty()) instruction += "\n本轮图片按顺序对应的媒体 ID：" + selected;
+            var answer = model.respond(work.model(), context(history, metadata), instruction,
+                    readImages(owner, selected), publish, type,
+                    tools(owner, id, metadata, fileContext, StudioWebSearch.requested(work.text())));
             transactions.executeWithoutResult(status -> {
                 if (publish) {
                     var article = publication(answer, selected, type);
                     String message = "已发布《" + article.title() + "》。";
-                    store.finish(owner, id, key, work.lease(), message, article.slug());
-                    selected.stream().sorted().forEach(mediaId -> library.visibility(owner, mediaId, "PUBLIC"));
+                    conversations.finish(work, message, article.slug(), null);
+                    selected.stream().sorted().forEach(mediaId -> library.publishForArticle(owner, mediaId));
                     var draft = articles.create(owner, article);
                     articles.transition(owner, draft.id(), draft.version(), PublicationAction.PUBLISH);
+                } else if (answer.edit()!=null) {
+                    // The leased turn and its pending review commit together. Only the review controller may apply it.
+                    conversations.finish(work, answer.text(), null, null);
+                    edits.propose(owner,id,key,answer.edit());
                 } else {
                     if (answer.text() == null || answer.text().isBlank()) throw new StudioAiModel.Unavailable("模型未返回回复，可重试本条消息");
-                    store.finish(owner, id, key, work.lease(), answer.text(), null);
+                    conversations.finish(work, answer.text(), null, null);
                 }
             });
         } catch (RuntimeException e) {
@@ -252,11 +280,39 @@ public class StudioAiService {
                 .map(f -> Map.<String,Object>of("fileId", f.id(), "name", f.name(), "mime", f.mime(), "size", f.size())).toList();
     }
 
-    private StudioAiModel.Tools tools(long owner, long id, Map<Long,StudioAiAttachments.Info> metadata, StudioAiFileContext files) {
+    private StudioAiModel.Tools tools(long owner, long id, Map<Long,StudioAiAttachments.Info> metadata,
+                                      StudioAiFileContext files, String searchTerm) {
         return new StudioAiModel.Tools() {
+            private final Map<Boolean,String> results = new HashMap<>();
+            private final Set<StudioAiModel.ArticleRead> reads = new HashSet<>();
+            public boolean webAllowed() { return searchTerm!=null; }
+            public String searchWeb(boolean pictures) {
+                if (!webAllowed()) return "尚未授权联网检索";
+                return results.computeIfAbsent(pictures, kind -> JSON.toJSONString(web.search(searchTerm,kind).stream()
+                        .map(h -> Map.of("title",h.title(),"url",h.url(),"description",h.description())).toList()));
+            }
+            public String searchMedia(String q,int page) {
+                return JSON.toJSONString(edits.pictures(owner,q,page).stream().map(p ->
+                        Map.of("mediaId",p.id(),"name",p.name(),"visibility",p.visibility())).toList());
+            }
+            public String listCategories() {
+                return JSON.toJSONString(edits.categories().stream().map(c -> Map.of("id",c.id(),"name",c.name())).toList());
+            }
+            public String listVersions(long articleId,Integer before) {
+                return JSON.toJSONString(edits.versions(owner,articleId,before).stream()
+                        .map(v -> Map.of("version",v.version(),"title",v.title(),"savedAt",v.savedAt().toString())).toList());
+            }
             public String readAttachment(long fileId, int offset) { return files.read(fileId, offset); }
             public String searchArticles(String query, int page) { return store.searchArticles(owner, query, page); }
-            public String readArticle(long articleId, int offset) { return store.readArticle(owner, articleId, offset); }
+            public String readArticle(long articleId, int offset) {
+                String text=store.readArticle(owner,articleId,offset);
+                var article=JSON.parseObject(text);
+                reads.add(new StudioAiModel.ArticleRead(articleId,article.getIntValue("version")));
+                return text;
+            }
+            public Optional<StudioAiModel.ArticleRead> singleArticleRead() {
+                return reads.size()==1 ? reads.stream().findFirst() : Optional.empty();
+            }
             public String searchProjects(String query, int page) { return store.searchProjects(owner, query, page); }
             public String readProject(long projectId, int offset) { return store.readProject(owner, projectId, offset); }
             public String searchMemory(String query, int page) { return store.searchMemory(owner, id, query, page); }
@@ -273,7 +329,7 @@ public class StudioAiService {
         if (answer.title() == null || answer.title().isBlank() || answer.bodyMarkdown() == null || answer.bodyMarkdown().isBlank())
             throw new StudioAiModel.Unavailable("模型没有生成完整文章，可重试发布");
         String body = answer.bodyMarkdown();
-        if (LOCAL_MEDIA.matcher(body).find()) throw new StudioAiModel.Unavailable("生成的稿件包含未绑定的媒体地址，请重试");
+        if (MediaReferenceService.hasLocalReference(body)) throw new StudioAiModel.Unavailable("生成的稿件包含未绑定的媒体地址，请重试");
         if (PRIVATE_FILES.matcher(body).find()) throw new StudioAiModel.Unavailable("生成的稿件包含私有文件地址，请重试");
         var included = new HashSet<Integer>();
         var matcher = ATTACHMENT.matcher(body);

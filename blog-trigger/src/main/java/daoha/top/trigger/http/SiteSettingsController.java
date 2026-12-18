@@ -12,8 +12,12 @@ import java.util.Map;
 @RestController
 public class SiteSettingsController implements ISiteSettingsService {
     private final SiteSettingsService settings;
+    private final AdminSession session;
 
-    public SiteSettingsController(SiteSettingsService settings) { this.settings = settings; }
+    public SiteSettingsController(SiteSettingsService settings, AdminSession session) {
+        this.settings = settings;
+        this.session = session;
+    }
 
     @Override
     @GetMapping("/api/v1/settings")
@@ -36,6 +40,6 @@ public class SiteSettingsController implements ISiteSettingsService {
     @Override
     @PutMapping("/api/v1/admin/settings/{key}")
     public Response<Map<String, Object>> update(@PathVariable("key") String key, @RequestBody SettingValueDTO request) {
-        return new Response<>("0000", "成功", settings.update(key, request.value()));
+        return new Response<>("0000", "成功", settings.update(session.currentId(), key, request.value()));
     }
 }

@@ -16,10 +16,18 @@ import static daoha.top.trigger.http.CommentResponses.success;
 public class ArticleCommentController implements IArticleCommentService {
     private final CommentService comments;
     private final ReaderSession session;
+    private final InteractionAuthorGuard authors;
 
-    public ArticleCommentController(CommentService comments, ReaderSession session) {
+    public ArticleCommentController(CommentService comments, ReaderSession session, InteractionAuthorGuard authors) {
         this.comments = comments;
         this.session = session;
+        this.authors = authors;
+    }
+
+    private long currentReaderId() {
+        long id = session.requireReaderId();
+        authors.check(InteractionAuthorGuard.reader(id));
+        return id;
     }
 
     @Override @GetMapping("/articles/{slug}/comments")
@@ -33,17 +41,17 @@ public class ArticleCommentController implements IArticleCommentService {
     public Response<ArticleCommentDTO.Thread> mine(@PathVariable("slug") String slug,
             @RequestParam(name = "page", defaultValue = "1") int page,
             @RequestParam(name = "pageSize", defaultValue = "20") int pageSize) {
-        return thread(comments.list(slug, session.requireReaderId(), page, pageSize), page, pageSize);
+        return thread(comments.list(slug, currentReaderId(), page, pageSize), page, pageSize);
     }
 
     @Override @PostMapping("/reader/articles/{slug}/comments")
     public Response<ArticleCommentDTO> submit(@PathVariable("slug") String slug, @RequestBody ArticleCommentDTO.Write input) {
-        return success(dto(comments.submit(slug, session.requireReaderId(), input.body())));
+        return success(dto(comments.submit(slug, currentReaderId(), input.body())));
     }
 
     @Override @DeleteMapping("/reader/comments/{id}")
     public Response<Void> withdraw(@PathVariable("id") long id) {
-        comments.withdraw(session.requireReaderId(), id);
+        comments.withdraw(currentReaderId(), id);
         return success(null);
     }
 

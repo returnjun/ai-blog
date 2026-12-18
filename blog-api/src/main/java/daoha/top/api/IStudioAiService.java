@@ -9,6 +9,7 @@ public interface IStudioAiService {
     Response<List<Conversation>> list();
     Response<Conversation> create();
     Response<Detail> detail(long id);
+    Response<Void> delete(long id);
     Response<Detail> send(long id, Send input);
     Response<Task> submitFirst(Send input);
     Response<Task> firstTask(String requestId);

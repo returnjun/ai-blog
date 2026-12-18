@@ -1,5 +1,6 @@
 package daoha.top.domain.showcase.service;
 
+import daoha.top.domain.activity.service.StudioActivityService;
 import daoha.top.domain.publication.model.valobj.PublicationAction;
 import daoha.top.domain.publication.service.factory.PublicationRuleFactory;
 import daoha.top.domain.showcase.adapter.repository.IShowcaseRepository;
@@ -14,11 +15,16 @@ import org.springframework.transaction.annotation.Transactional;
 public abstract class ShowcaseEditor<T extends ShowcaseDetails<T>> {
     private final IShowcaseRepository<T> repository;
     private final PublicationRuleFactory publication;
+    private final StudioActivityService activity;
+    private final String activityPrefix;
     private static final String STATE_CONFLICT = "记录的版本或展示状态已变化，请刷新后重试";
 
-    protected ShowcaseEditor(IShowcaseRepository<T> repository, PublicationRuleFactory publication) {
+    protected ShowcaseEditor(IShowcaseRepository<T> repository, PublicationRuleFactory publication,
+                             StudioActivityService activity, String activityPrefix) {
         this.repository = repository;
         this.publication = publication;
+        this.activity = activity;
+        this.activityPrefix = activityPrefix;
     }
 
     protected static long offset(int page, int size) {
@@ -44,7 +50,9 @@ public abstract class ShowcaseEditor<T extends ShowcaseDetails<T>> {
     public ShowcaseEntry<T> create(long ownerId, T input) {
         T details = input.normalized();
         publication.forWrite(ownerId, details, false).check();
-        return owned(ownerId, repository.create(ownerId, details));
+        long id = repository.create(ownerId, details);
+        activity.record(ownerId, activityPrefix + "CREATE", id);
+        return owned(ownerId, id);
     }
 
     @Transactional
@@ -54,6 +62,7 @@ public abstract class ShowcaseEditor<T extends ShowcaseDetails<T>> {
         T details = input.normalized();
         publication.forWrite(ownerId, details, "PUBLISHED".equals(current.status())).check();
         if (!repository.update(ownerId, id, version, details)) throw conflict();
+        activity.record(ownerId, activityPrefix + "EDIT", id);
         return owned(ownerId, id);
     }
 
@@ -63,6 +72,7 @@ public abstract class ShowcaseEditor<T extends ShowcaseDetails<T>> {
         publication.forTransition(ownerId, current.details(), current.status(), current.deletedAt() != null,
                 action, STATE_CONFLICT).check();
         if (!repository.change(ownerId, id, version, action)) throw conflict();
+        activity.record(ownerId, activityPrefix + action.name(), id);
         return owned(ownerId, id);
     }
 

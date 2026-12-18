@@ -9,5 +9,6 @@ public interface IDiscussionArticlePort {
     /** 在本次写事务结束前，防止文章同时下线或关闭留言。 */
     Optional<Topic> lockPublic(String slug);
     Optional<Topic> findOwned(long ownerId, long articleId);
-    void setOpen(long ownerId, long articleId, boolean open);
+    /** 仅当开关实际发生变化时返回 true。 */
+    boolean setOpen(long ownerId, long articleId, boolean open);
 }

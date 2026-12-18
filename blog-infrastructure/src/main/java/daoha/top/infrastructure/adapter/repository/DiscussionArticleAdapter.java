@@ -17,7 +17,9 @@ public class DiscussionArticleAdapter implements IDiscussionArticlePort {
     @Override public Optional<Topic> findPublic(String slug) { return publicTopic(slug, false); }
     @Override public Optional<Topic> lockPublic(String slug) { return publicTopic(slug, true); }
     @Override public Optional<Topic> findOwned(long ownerId, long articleId) { return topic(dao.ownedGate(ownerId, articleId)); }
-    @Override public void setOpen(long ownerId, long articleId, boolean open) { dao.configure(ownerId, articleId, open); }
+    @Override public boolean setOpen(long ownerId, long articleId, boolean open) {
+        return dao.configure(ownerId, articleId, open) == 1;
+    }
 
     private Optional<Topic> topic(IArticleCommentDao.ArticleGate row) {
         return Optional.ofNullable(row).map(gate -> new Topic(gate.id(), gate.open()));

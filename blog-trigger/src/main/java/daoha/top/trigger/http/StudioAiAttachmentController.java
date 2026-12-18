@@ -3,6 +3,7 @@ package daoha.top.trigger.http;
 import daoha.top.api.IStudioAiAttachmentService;
 import daoha.top.api.response.Response;
 import daoha.top.domain.studioai.StudioAiAttachments;
+import daoha.top.domain.studioai.StudioAiConversationService;
 import daoha.top.types.exception.SiteException;
 import org.springframework.core.io.InputStreamResource;
 import org.springframework.http.*;
@@ -15,10 +16,10 @@ import java.nio.charset.StandardCharsets;
 @RestController
 @RequestMapping("/api/v1/admin/ai/attachments")
 public class StudioAiAttachmentController implements IStudioAiAttachmentService {
-    private final StudioAiAttachments attachments;
+    private final StudioAiConversationService conversations;
     private final AdminSession session;
-    public StudioAiAttachmentController(StudioAiAttachments attachments, AdminSession session) {
-        this.attachments = attachments;
+    public StudioAiAttachmentController(StudioAiConversationService conversations, AdminSession session) {
+        this.conversations = conversations;
         this.session = session;
     }
     @PostMapping(consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
@@ -32,15 +33,15 @@ public class StudioAiAttachmentController implements IStudioAiAttachmentService 
         return upload(session.currentId(),name,input);
     }
     private Response<Attachment> upload(long owner, String name, InputStream input) {
-        return new Response<>("0000","成功",dto(attachments.upload(owner,name,input)));
+        return new Response<>("0000","成功",dto(conversations.upload(owner,name,input)));
     }
     private Attachment dto(StudioAiAttachments.Info file) { return new Attachment(file.id(),file.name(),file.mime(),file.size()); }
     @Override @DeleteMapping("/{id}") public Response<Void> remove(@PathVariable("id") long id) {
-        attachments.removePending(session.currentId(),id);
+        conversations.removePending(session.currentId(),id);
         return new Response<>("0000","成功",null);
     }
     @Override public Download open(long id) {
-        var result = attachments.open(session.currentId(),id);
+        var result = conversations.open(session.currentId(),id);
         return new Download(dto(result.info()),result.stream());
     }
     @GetMapping("/{id}/download")

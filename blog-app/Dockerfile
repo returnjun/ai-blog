@@ -1,6 +1,10 @@
 # 基础镜像，可以先执行 docker pull openjdk:17-jdk-slim
 FROM openjdk:17-jdk-slim
 
+# MP4 music imports use ffprobe to select the audio codec and ffmpeg to extract it.
+RUN apt-get update && apt-get install -y --no-install-recommends ffmpeg \
+    && rm -rf /var/lib/apt/lists/*
+
 # 作者
 MAINTAINER xiaofuge
 

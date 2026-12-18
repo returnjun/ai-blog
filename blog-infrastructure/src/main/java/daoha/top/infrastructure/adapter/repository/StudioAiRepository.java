@@ -2,6 +2,7 @@ package daoha.top.infrastructure.adapter.repository;
 
 import com.alibaba.fastjson.JSON;
 import daoha.top.domain.studioai.StudioAiStore;
+import daoha.top.domain.studioai.StudioAgent;
 import daoha.top.types.exception.SiteException;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.core.RowMapper;
@@ -25,6 +26,12 @@ import java.util.UUID;
 @Repository
 public class StudioAiRepository implements StudioAiStore {
     private static final String CONVERSATION = "SELECT id, title, updated_at FROM studio_ai_conversation WHERE owner_id = ?";
+    private static final String MODEL_USES = """
+            SELECT m.id AS reply_id, t.model_id AS used_model FROM studio_ai_conversation c
+            JOIN studio_ai_message m ON m.conversation_id = c.id AND m.role = 'assistant'
+            JOIN studio_ai_turn t ON t.conversation_id = m.conversation_id AND t.request_id = m.request_id
+            WHERE c.owner_id = ? AND t.state = 'DONE' AND t.model_id REGEXP '[^[:space:]]'
+            """;
     private static final String MESSAGES = """
             SELECT m.id, m.request_id, m.role, m.content, m.media_ids, m.attachment_ids, m.article_slug, m.created_at, t.model_id
             FROM studio_ai_message m JOIN studio_ai_turn t USING (conversation_id, request_id) WHERE m.conversation_id = ?
@@ -70,6 +77,34 @@ public class StudioAiRepository implements StudioAiStore {
     }
 
     @Override
+    @Transactional
+    public void deleteIdleConversation(long owner, long id) {
+        // Serialize with acceptance, retries, attachment binding and publication on the same parent row.
+        conversation(owner, id, true);
+        ensureAvailable(id);
+        // Preserve just one preference per owner. Removing an older conversation must never roll it back.
+        db.update("""
+                INSERT INTO studio_ai_model_preference (owner_id, last_reply_id, model_id)
+                SELECT ?, reply_id, used_model FROM (
+                """ + MODEL_USES + """
+                    AND c.id=? ORDER BY m.id DESC LIMIT 1
+                ) AS recent
+                ON DUPLICATE KEY UPDATE
+                    model_id=IF(recent.reply_id > last_reply_id, recent.used_model, model_id),
+                    last_reply_id=GREATEST(last_reply_id, recent.reply_id)
+                """, owner, owner, id);
+        // The first request uses a route without a conversation id. A late resend must not publish twice.
+        db.update("""
+                INSERT INTO studio_ai_retired_request (owner_id, request_hash)
+                SELECT owner_id, UNHEX(SHA2(initial_request_id, 256)) FROM studio_ai_conversation
+                WHERE owner_id=? AND id=? AND initial_request_id IS NOT NULL
+                """, owner, id);
+        // Foreign keys cascade to turns, messages, private attachments and chunks, never articles or media.
+        if (db.update("DELETE FROM studio_ai_conversation WHERE owner_id=? AND id=?", owner, id) != 1)
+            throw SiteException.notFound("会话不存在");
+    }
+
+    @Override
     public Conversation get(long owner, long id) {
         return conversation(owner, id, false);
     }
@@ -99,13 +134,11 @@ public class StudioAiRepository implements StudioAiStore {
 
     @Override
     public String lastUsedModel(long owner) {
-        return db.query("""
-                SELECT t.model_id FROM studio_ai_conversation c
-                JOIN studio_ai_message m ON m.conversation_id = c.id AND m.role = 'assistant'
-                JOIN studio_ai_turn t ON t.conversation_id = m.conversation_id AND t.request_id = m.request_id
-                WHERE c.owner_id = ? AND t.state = 'DONE' AND t.model_id REGEXP '[^[:space:]]'
-                ORDER BY m.id DESC LIMIT 1
-                """, rs -> rs.next() ? rs.getString(1) : null, owner);
+        return db.query("(" + MODEL_USES + """
+                ORDER BY m.id DESC LIMIT 1)
+                UNION ALL SELECT last_reply_id, model_id FROM studio_ai_model_preference WHERE owner_id=?
+                ORDER BY reply_id DESC LIMIT 1
+                """, rs -> rs.next() ? rs.getString(2) : null, owner, owner);
     }
 
     @Override
@@ -274,13 +307,27 @@ public class StudioAiRepository implements StudioAiStore {
     @Override
     @Transactional
     public void finish(long owner, long id, String requestId, String lease, String text, String articleSlug) {
+        finish(owner,id,requestId,lease,text,articleSlug,null);
+    }
+
+    @Override
+    public StudioAgent.State agentState(long owner,long id,String requestId) {
+        return db.query("""
+                SELECT t.agent_state FROM studio_ai_turn t JOIN studio_ai_conversation c ON c.id=t.conversation_id
+                WHERE c.owner_id=? AND t.conversation_id=? AND t.request_id=? AND t.state='DONE' AND t.agent_state IS NOT NULL
+                """,rs -> rs.next() ? StudioAgent.State.read(rs.getString(1)) : null,
+                owner,id,requestId.getBytes(StandardCharsets.UTF_8));
+    }
+
+    @Override @Transactional
+    public void finish(long owner,long id,String requestId,String lease,String text,String articleSlug,StudioAgent.State state) {
         conversation(owner, id, true);
         byte[] key = requestId.getBytes(StandardCharsets.UTF_8);
         int changed = db.update("""
-                UPDATE studio_ai_turn SET state = 'DONE', lease = NULL, expires_at = NULL, task_error=NULL
+                UPDATE studio_ai_turn SET state = 'DONE', lease = NULL, expires_at = NULL, task_error=NULL, agent_state=?
                 WHERE conversation_id = ? AND request_id = ? AND lease = ? AND state = 'RUNNING'
                 AND expires_at > UTC_TIMESTAMP(6)
-                """, id, key, lease);
+                """, state==null?null:state.json(),id, key, lease);
         if (changed != 1) throw SiteException.conflict("此轮回复的处理权已过期，请重新提交");
         db.update("""
                 INSERT INTO studio_ai_message (conversation_id, request_id, role, content, media_ids, article_slug)
@@ -317,9 +364,15 @@ public class StudioAiRepository implements StudioAiStore {
                 INSERT INTO studio_ai_conversation(owner_id,initial_request_id) VALUES (?,?)
                 ON DUPLICATE KEY UPDATE id=id
                 """,owner,bytes);
-        return Objects.requireNonNull(db.queryForObject("""
+        long id = Objects.requireNonNull(db.queryForObject("""
                 SELECT id FROM studio_ai_conversation WHERE owner_id=? AND initial_request_id=? FOR UPDATE
                 """,Long.class,owner,bytes));
+        // Check after acquiring the unique first-request lock, including when a concurrent delete won.
+        boolean retired = db.query("""
+                SELECT 1 FROM studio_ai_retired_request WHERE owner_id=? AND request_hash=UNHEX(SHA2(?,256)) FOR SHARE
+                """, rs -> { return rs.next(); }, owner, bytes);
+        if (retired) throw SiteException.conflict("这次请求所属的对话已删除，请新建对话");
+        return id;
     }
 
     @Override public Task task(long owner,long id,String key) {

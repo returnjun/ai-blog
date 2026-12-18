@@ -34,8 +34,16 @@ public class ArticlePO {
     private String status;
     /** 内容本身对应的日期，例如日记日期。 */
     private LocalDate contentDate;
-    /** 首次发布或定稿的 UTC 时间。 */
+    /** 已发布或定稿文章的展示时间，UTC。 */
     private LocalDateTime publishedAt;
+    /** 草稿预设的发表时间，UTC。发布时转入 publishedAt 并清空。 */
+    private LocalDateTime draftPublishedAt;
+    /** 定时发布目标时间，UTC。 */
+    private LocalDateTime scheduledAt;
+    /** 本次预约明确批准公开的媒体 ID，存为 JSON 数组。 */
+    private String scheduledMedia;
+    /** 失败的预约保留时间和授权，等待站主重新安排或取消。 */
+    private boolean scheduleFailed;
     /** 数字越小越靠前，空值表示未入选首页。 */
     private Integer featuredRank;
     /** 更新时传入读取到的版本，由 SQL 递增。 */

@@ -7,7 +7,9 @@ import daoha.top.domain.content.model.entity.ManagedArticle;
 import daoha.top.domain.publication.model.valobj.PublicationAction;
 import daoha.top.domain.content.model.valobj.ArticleContent;
 import daoha.top.domain.content.model.valobj.ArticleManagementFilter;
+import daoha.top.domain.content.model.valobj.PublicationTimeChange;
 import daoha.top.domain.content.service.ArticleManagementService;
+import daoha.top.domain.content.service.ArticleScheduleService;
 import daoha.top.types.enums.ResponseCode;
 import org.springframework.web.bind.annotation.*;
 
@@ -18,10 +20,12 @@ import java.util.Locale;
 @RequestMapping("/api/v1/admin/articles")
 public class AdminArticleController implements IAdminArticleService {
     private final ArticleManagementService articles;
+    private final ArticleScheduleService schedules;
     private final AdminSession session;
 
-    public AdminArticleController(ArticleManagementService articles, AdminSession session) {
+    public AdminArticleController(ArticleManagementService articles, ArticleScheduleService schedules, AdminSession session) {
         this.articles = articles;
+        this.schedules = schedules;
         this.session = session;
     }
 
@@ -44,24 +48,46 @@ public class AdminArticleController implements IAdminArticleService {
 
     @Override @PostMapping
     public Response<ManagedArticleDTO> create(@RequestBody ArticleWriteDTO input) {
-        return success(dto(articles.create(session.currentId(), content(input))));
+        return success(dto(articles.create(session.currentId(), content(input), PublicationTimeChange.parse(input.publicationTime()))));
     }
 
     @Override @PutMapping("/{id}")
     public Response<ManagedArticleDTO> save(@PathVariable("id") long id, @RequestBody ArticleWriteDTO input) {
-        return success(dto(articles.save(session.currentId(), id, input.version(), content(input), false)));
+        return success(dto(articles.save(session.currentId(), id, input.version(), content(input), false,
+                PublicationTimeChange.parse(input.publicationTime()), input.publicMedia())));
     }
 
     @Override @PutMapping("/{id}/autosave")
     public Response<ManagedArticleDTO> autosave(@PathVariable("id") long id, @RequestBody ArticleWriteDTO input) {
-        return success(dto(articles.save(session.currentId(), id, input.version(), content(input), true)));
+        return success(dto(articles.save(session.currentId(), id, input.version(), content(input), true,
+                PublicationTimeChange.parse(input.publicationTime()), java.util.List.of())));
+    }
+
+    @Override @PostMapping("/schedule")
+    public Response<ManagedArticleDTO> schedule(@RequestBody ArticleWriteDTO input) {
+        return scheduleArticle(null, input);
+    }
+
+    @Override @PostMapping("/{id}/schedule")
+    public Response<ManagedArticleDTO> reschedule(@PathVariable("id") long id, @RequestBody ArticleWriteDTO input) {
+        return scheduleArticle(id, input);
+    }
+
+    private Response<ManagedArticleDTO> scheduleArticle(Long id, ArticleWriteDTO input) {
+        return success(dto(schedules.schedule(session.currentId(), id, input.version(), content(input),
+                PublicationTimeChange.parse(input.publicationTime()), input.publicMedia())));
+    }
+
+    @Override @PostMapping("/{id}/cancel-schedule")
+    public Response<ManagedArticleDTO> cancelSchedule(@PathVariable("id") long id, @RequestBody ArticleVersionDTO input) {
+        return success(dto(schedules.cancel(session.currentId(), id, input.version())));
     }
 
     @Override @PostMapping("/{id}/{action:publish|offline|trash|restore}")
     public Response<ManagedArticleDTO> transition(@PathVariable("id") long id, @PathVariable("action") String action,
                                                   @RequestBody ArticleVersionDTO input) {
         return success(dto(articles.transition(session.currentId(), id, input.version(),
-                PublicationAction.valueOf(action.toUpperCase(Locale.ROOT)))));
+                PublicationAction.valueOf(action.toUpperCase(Locale.ROOT)), input.publicMedia())));
     }
 
     private ArticleContent content(ArticleWriteDTO request) {
@@ -75,7 +101,8 @@ public class AdminArticleController implements IAdminArticleService {
         return new ManagedArticleDTO(article.id(), content.slug(), content.articleType(), content.title(), content.summary(),
                 content.bodyMarkdown(), content.categoryId(), content.coverMediaId(), content.tags(), content.visibility(),
                 content.contentDate(), content.featuredRank(), article.status(), article.version(), article.createdAt(),
-                article.updatedAt(), article.publishedAt(), article.deletedAt());
+                article.updatedAt(), article.publishedAt(), article.deletedAt(), article.draftPublishedAt(),
+                article.scheduledAt(), article.scheduleFailed());
     }
 
     private <T> Response<T> success(T body) {

@@ -9,6 +9,7 @@ import org.apache.ibatis.annotations.Param;
 public interface IReaderAccountDao {
     void ensurePending(@Param("email") String email);
     ReaderAccountPO lock(@Param("email") String email);
+    String challengeHash(@Param("id") long id, @Param("purpose") String purpose);
     void replaceChallenge(@Param("id") long id, @Param("purpose") String purpose, @Param("hash") String hash);
     int consume(@Param("id") long id, @Param("purpose") String purpose, @Param("hash") String hash);
     void activate(@Param("id") long id, @Param("nickname") String nickname, @Param("hash") String hash);

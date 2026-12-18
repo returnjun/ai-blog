@@ -1,5 +1,6 @@
 package daoha.top.domain.settings.service;
 
+import daoha.top.domain.activity.service.StudioActivityService;
 import daoha.top.domain.media.service.factory.FileStoreFactory;
 import daoha.top.domain.settings.adapter.repository.ISiteSettingRepository;
 import daoha.top.types.exception.SiteException;
@@ -20,10 +21,13 @@ public class SiteSettingsService {
     private static final Set<String> ADMIN_KEYS = Set.of("site_name", "site_description", "site_timezone", "page_size", "media_default_storage");
     private final ISiteSettingRepository repository;
     private final FileStoreFactory fileStores;
+    private final StudioActivityService activity;
 
-    public SiteSettingsService(ISiteSettingRepository repository, FileStoreFactory fileStores) {
+    public SiteSettingsService(ISiteSettingRepository repository, FileStoreFactory fileStores,
+                               StudioActivityService activity) {
         this.repository = repository;
         this.fileStores = fileStores;
+        this.activity = activity;
     }
 
     /** 管理端的可选存储方式与上传服务共用同一组已启用策略。 */
@@ -43,7 +47,7 @@ public class SiteSettingsService {
 
     /** 改动一个键，其他管理员对不同配置项的改动同时保留。 */
     @Transactional
-    public Map<String, Object> update(String key, Object value) {
+    public Map<String, Object> update(long owner, String key, Object value) {
         Object normalized = switch (key) {
             case "site_name" -> text(value, false);
             case "site_description" -> text(value, true);
@@ -57,8 +61,13 @@ public class SiteSettingsService {
             }
             default -> throw SiteException.invalid("未知的站点配置键");
         };
-        repository.put(key, normalized);
-        return adminSettings();
+        var current = adminSettings();
+        if (!normalized.equals(current.get(key))) {
+            repository.put(key, normalized);
+            activity.record(owner, "SETTING_EDIT", null);
+            current.put(key, normalized);
+        }
+        return current;
     }
 
     private static String text(Object value, boolean allowEmpty) {

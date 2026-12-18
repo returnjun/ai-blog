@@ -31,6 +31,10 @@ public class StudioAiController implements IStudioAiService {
     @Override @GetMapping("/conversations/{id}") public Response<Detail> detail(@PathVariable("id") long id) {
         return ok(dto(service.detail(session.currentId(), id)));
     }
+    @Override @DeleteMapping("/conversations/{id}") public Response<Void> delete(@PathVariable("id") long id) {
+        service.delete(session.currentId(), id);
+        return ok(null);
+    }
     @Override @PostMapping("/conversations/{id}/messages") public Response<Detail> send(@PathVariable("id") long id, @RequestBody Send input) {
         return ok(dto(service.send(session.currentId(), id, input.requestId(), input.content(), input.mediaIds(), input.attachmentIds(),
                 input.action(), input.articleType(), input.model())));
@@ -69,7 +73,8 @@ public class StudioAiController implements IStudioAiService {
         return new Detail(c.id(), c.title(), c.updatedAt(), d.messages().stream()
                 .map(m -> new Message(m.id(), m.role(), m.content(), m.mediaIds(), m.articleSlug(), m.createdAt(), m.model(),
                         m.attachmentIds().stream().map(d.files()::get).map(f -> new FileInfo(f.id(),f.name(),f.mime(),f.size())).toList(),m.requestId())).toList(),
-                dto(d.latestTask()),d.failedTasks().stream().map(this::dto).toList());
+                dto(d.latestTask()),d.failedTasks().stream().map(this::dto).toList(),
+                d.reviews().stream().map(StudioEditController::ticket).toList());
     }
     private <T> Response<T> ok(T value) { return new Response<>("0000", "成功", value); }
 }

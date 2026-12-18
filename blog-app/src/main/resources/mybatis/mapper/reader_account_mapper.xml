@@ -10,6 +10,9 @@
         SELECT id, email, nickname, status, password_hash AS passwordHash
         FROM reader_account WHERE email = #{email} FOR UPDATE
     </select>
+    <select id="challengeHash" resultType="string" useCache="false">
+        SELECT code_hash FROM reader_challenge WHERE reader_id = #{id} AND purpose = #{purpose}
+    </select>
     <insert id="replaceChallenge">
         INSERT INTO reader_challenge (reader_id, purpose, code_hash, expires_at)
         VALUES (#{id}, #{purpose}, #{hash}, UTC_TIMESTAMP(6) + INTERVAL 15 MINUTE)

@@ -37,7 +37,7 @@ public class AdminAccessConfiguration implements WebMvcConfigurer, HandlerInterc
                 }
                 return true;
             }
-        }).addPathPatterns("/api/v1/admin/**", "/api/v1/reader/**", "/api/v1/analytics/**");
+        }).addPathPatterns("/api/v1/admin/**", "/api/v1/reader/**", "/api/v1/analytics/**", "/api/v1/decisions/**");
         registry.addInterceptor(this).addPathPatterns("/api/v1/admin/**");
     }
 

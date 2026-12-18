@@ -46,7 +46,8 @@ final class StudioAiTaskRows {
         if (action==null) {
             var media=ids(rs.getString("legacy_media")); var files=ids(rs.getString("legacy_files"));
             var digest=rs.getBytes("payload_digest"); String text=rs.getString("legacy_text");
-            outer: for (String a : List.of("CHAT","PUBLISH")) for(String t : List.of("TECH","LIFE","DIARY")) {
+            outer: for (String a : List.of("CHAT","PUBLISH","AUTO")) for(String t : "AUTO".equals(a)
+                    ? java.util.Collections.<String>singletonList(null) : List.of("TECH","LIFE","DIARY")) {
                 if (Arrays.equals(digest,StudioAiRepository.digest(text,media,files,a,t))) { action=a;type=t;break outer; }
             }
             if (action==null) return null;

@@ -14,7 +14,12 @@ import java.util.List;
 @RequestMapping("/api/v1")
 public class CategoryController implements ICategoryService {
     private final CategoryService categories;
-    public CategoryController(CategoryService categories) { this.categories = categories; }
+    private final AdminSession session;
+
+    public CategoryController(CategoryService categories, AdminSession session) {
+        this.categories = categories;
+        this.session = session;
+    }
 
     @Override @GetMapping("/categories")
     public Response<List<CategoryDTO>> publicCategories() {
@@ -28,17 +33,17 @@ public class CategoryController implements ICategoryService {
 
     @Override @PostMapping("/admin/categories")
     public Response<CategoryDTO> create(@RequestBody CategoryDTO input) {
-        return ok(dto(categories.save(null, input.name(), input.slug(), input.sortOrder())));
+        return ok(dto(categories.save(session.currentId(), null, input.name(), input.slug(), input.sortOrder())));
     }
 
     @Override @PutMapping("/admin/categories/{id}")
     public Response<CategoryDTO> update(@PathVariable("id") long id, @RequestBody CategoryDTO input) {
-        return ok(dto(categories.save(id, input.name(), input.slug(), input.sortOrder())));
+        return ok(dto(categories.save(session.currentId(), id, input.name(), input.slug(), input.sortOrder())));
     }
 
     @Override @DeleteMapping("/admin/categories/{id}")
     public Response<Void> delete(@PathVariable("id") long id) {
-        categories.delete(id);
+        categories.delete(session.currentId(), id);
         return ok(null);
     }
 

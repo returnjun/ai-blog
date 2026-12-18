@@ -11,6 +11,7 @@ tags:
   - name: 阅读统计
   - name: 读者账号
   - name: 文章评论
+  - name: 做个大决定
   - name: 身份与会话
   - name: AI 写作助手
   - name: 站点设置
@@ -20,6 +21,346 @@ tags:
   - name: 工具
   - name: 媒体
 paths:
+  /api/v1/decisions:
+    parameters:
+      - $ref: '#/components/parameters/DecisionRole'
+    get:
+      tags: [做个大决定]
+      summary: 按决定日期浏览，返回指定七天的每日条数和分页列表
+      description: 时间轴省略无内容的日期。date 只筛选列表，mine 同时作用于列表和时间轴。
+      security: [{}, {readerSession: []}, {adminSession: []}]
+      parameters:
+        - {name: from, in: query, description: 时间轴起始日，缺省为选定日期或 UTC 今天往前六天, schema: {type: string, format: date}}
+        - {name: date, in: query, schema: {type: string, format: date}}
+        - {name: mine, in: query, description: 仅看自己，须登录, schema: {type: boolean, default: false}}
+        - $ref: '#/components/parameters/Page'
+        - {name: pageSize, in: query, schema: {type: integer, minimum: 1, maximum: 100, default: 12}}
+      responses:
+        '200':
+          description: 访客的 viewer 为空，列表按决定日期和编号倒序排列。
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/DecisionSuccess'
+                  - type: object
+                    properties:
+                      data: {$ref: '#/components/schemas/DecisionBoard'}
+        '400': {$ref: '#/components/responses/Error400'}
+        '401': {$ref: '#/components/responses/Error401'}
+    post:
+      tags: [做个大决定]
+      summary: 以当前账号公开发布一条决定
+      security: [{readerSession: []}, {adminSession: []}]
+      parameters:
+        - $ref: '#/components/parameters/WriteHeader'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/DecisionInput'}
+          multipart/form-data:
+            schema:
+              type: object
+              required: [date, title, images]
+              properties:
+                date: {type: string, format: date}
+                title: {type: string, minLength: 1, maxLength: 80}
+                detail: {type: string, maxLength: 1000}
+                images:
+                  type: array
+                  minItems: 1
+                  maxItems: 4
+                  description: 依选图顺序重复提交 images 字段。JPEG 或 PNG，每张最多 8 MiB，合计最多 16 MiB。
+                  items: {type: string, format: binary}
+      responses:
+        '200':
+          description: 已发布的决定
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/DecisionSuccess'
+                  - type: object
+                    properties:
+                      data: {$ref: '#/components/schemas/Decision'}
+        '400': {$ref: '#/components/responses/Error400'}
+        '401': {$ref: '#/components/responses/Error401'}
+        '403': {$ref: '#/components/responses/Error403'}
+        '409': {$ref: '#/components/responses/Error409'}
+        '429': {$ref: '#/components/responses/Error429'}
+  /api/v1/decisions/{id}:
+    delete:
+      tags: [做个大决定]
+      summary: 作者撤回或站主移除决定，关联留言同时停止展示
+      security: [{readerSession: []}, {adminSession: []}]
+      parameters:
+        - $ref: '#/components/parameters/Id'
+        - $ref: '#/components/parameters/DecisionRole'
+        - $ref: '#/components/parameters/WriteHeader'
+      responses:
+        '200': {$ref: '#/components/responses/OkVoid'}
+        '401': {$ref: '#/components/responses/Error401'}
+        '403': {$ref: '#/components/responses/Error403'}
+        '404': {$ref: '#/components/responses/Error404'}
+  /api/v1/decisions/{id}/images/{position}:
+    get:
+      tags: [做个大决定]
+      summary: 读取未撤回决定的图片
+      parameters:
+        - $ref: '#/components/parameters/Id'
+        - {name: position, in: path, required: true, schema: {type: integer, minimum: 1, maximum: 4}}
+      responses:
+        '200':
+          description: 图片原始响应，禁止缓存。
+          content:
+            image/jpeg:
+              schema: {type: string, format: binary}
+            image/png:
+              schema: {type: string, format: binary}
+        '404': {$ref: '#/components/responses/Error404'}
+  /api/v1/decisions/{id}/comments:
+    parameters:
+      - $ref: '#/components/parameters/Id'
+      - $ref: '#/components/parameters/DecisionRole'
+    get:
+      tags: [做个大决定]
+      summary: 按最新在前的顺序浏览决定下的留言
+      security: [{}, {readerSession: []}, {adminSession: []}]
+      parameters:
+        - $ref: '#/components/parameters/Page'
+        - {name: pageSize, in: query, schema: {type: integer, minimum: 1, maximum: 100, default: 10}}
+      responses:
+        '200':
+          description: 公开留言
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/DecisionSuccess'
+                  - type: object
+                    properties:
+                      data:
+                        type: object
+                        properties:
+                          items: {type: array, items: {$ref: '#/components/schemas/DecisionComment'}}
+                          total: {type: integer, format: int64}
+        '400': {$ref: '#/components/responses/Error400'}
+        '401': {$ref: '#/components/responses/Error401'}
+        '404': {$ref: '#/components/responses/Error404'}
+    post:
+      tags: [做个大决定]
+      summary: 公开留言，每个读者每分钟合计最多发布五条决定或留言
+      security: [{readerSession: []}, {adminSession: []}]
+      parameters:
+        - $ref: '#/components/parameters/WriteHeader'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/DecisionMessage'}
+      responses:
+        '200':
+          description: 新增的留言
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/DecisionSuccess'
+                  - type: object
+                    properties:
+                      data: {$ref: '#/components/schemas/DecisionComment'}
+        '400': {$ref: '#/components/responses/Error400'}
+        '401': {$ref: '#/components/responses/Error401'}
+        '403': {$ref: '#/components/responses/Error403'}
+        '404': {$ref: '#/components/responses/Error404'}
+        '409': {$ref: '#/components/responses/Error409'}
+        '429': {$ref: '#/components/responses/Error429'}
+  /api/v1/decisions/{id}/comments/{commentId}:
+    delete:
+      tags: [做个大决定]
+      summary: 留言作者撤回或站主移除该条留言
+      security: [{readerSession: []}, {adminSession: []}]
+      parameters:
+        - $ref: '#/components/parameters/Id'
+        - {name: commentId, in: path, required: true, schema: {type: integer, format: int64}}
+        - $ref: '#/components/parameters/DecisionRole'
+        - $ref: '#/components/parameters/WriteHeader'
+      responses:
+        '200': {$ref: '#/components/responses/OkVoid'}
+        '401': {$ref: '#/components/responses/Error401'}
+        '403': {$ref: '#/components/responses/Error403'}
+        '404': {$ref: '#/components/responses/Error404'}
+  /api/v1/admin/ai/reviews:
+    post:
+      operationId: createStudioReview
+      tags: [AI 写作助手]
+      summary: 准备改稿或私密草稿，不写入文章
+      security: [{adminSession: []}]
+      parameters: [{$ref: '#/components/parameters/WriteHeader'}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/StudioReviewInput'}
+      responses:
+        '200':
+          description: 成功
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  code: {type: string, example: '0000'}
+                  data: {$ref: '#/components/schemas/StudioReviewPreview'}
+        '400': {$ref: '#/components/responses/Error400'}
+        '401': {$ref: '#/components/responses/Error401'}
+        '403': {$ref: '#/components/responses/Error403'}
+        '404': {$ref: '#/components/responses/Error404'}
+        '409': {$ref: '#/components/responses/Error409'}
+  /api/v1/admin/ai/reviews/{id}:
+    parameters: [{$ref: '#/components/parameters/Id'}]
+    get:
+      operationId: readStudioReview
+      tags: [AI 写作助手]
+      summary: 重新读取待确认改稿
+      security: [{adminSession: []}]
+      responses:
+        '200':
+          description: 成功
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  code: {type: string, example: '0000'}
+                  data: {$ref: '#/components/schemas/StudioReviewPreview'}
+        '400': {$ref: '#/components/responses/Error400'}
+        '401': {$ref: '#/components/responses/Error401'}
+        '403': {$ref: '#/components/responses/Error403'}
+        '404': {$ref: '#/components/responses/Error404'}
+        '409': {$ref: '#/components/responses/Error409'}
+    delete:
+      operationId: dismissStudioReview
+      tags: [AI 写作助手]
+      summary: 放弃改稿并清除候选正文
+      security: [{adminSession: []}]
+      parameters: [{$ref: '#/components/parameters/WriteHeader'}]
+      responses:
+        '200':
+          description: 成功
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  code: {type: string, example: '0000'}
+                  data: {$ref: '#/components/schemas/StudioReviewTicket'}
+        '400': {$ref: '#/components/responses/Error400'}
+        '401': {$ref: '#/components/responses/Error401'}
+        '403': {$ref: '#/components/responses/Error403'}
+        '404': {$ref: '#/components/responses/Error404'}
+        '409': {$ref: '#/components/responses/Error409'}
+  /api/v1/admin/ai/reviews/{id}/apply:
+    parameters: [{$ref: '#/components/parameters/Id'}]
+    post:
+      operationId: applyStudioReview
+      tags: [AI 写作助手]
+      summary: 按原版本确认改稿，重复确认返回首次结果
+      security: [{adminSession: []}]
+      parameters: [{$ref: '#/components/parameters/WriteHeader'}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/StudioReviewConfirm'}
+      responses:
+        '200':
+          description: 成功
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  code: {type: string, example: '0000'}
+                  data: {$ref: '#/components/schemas/StudioReviewTicket'}
+        '400': {$ref: '#/components/responses/Error400'}
+        '401': {$ref: '#/components/responses/Error401'}
+        '403': {$ref: '#/components/responses/Error403'}
+        '404': {$ref: '#/components/responses/Error404'}
+        '409': {$ref: '#/components/responses/Error409'}
+  /api/v1/admin/ai/articles/{id}/versions:
+    parameters: [{$ref: '#/components/parameters/Id'}]
+    get:
+      operationId: listStudioRevisions
+      tags: [AI 写作助手]
+      summary: 文章历史版本，每页 20 条
+      security: [{adminSession: []}]
+      parameters:
+        - {in: query, name: before, schema: {type: integer, minimum: 0}, description: 不含指定版本号。}
+      responses:
+        '200':
+          description: 成功
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  code: {type: string, example: '0000'}
+                  data: {type: array, items: {$ref: '#/components/schemas/StudioRevision'}}
+        '400': {$ref: '#/components/responses/Error400'}
+        '401': {$ref: '#/components/responses/Error401'}
+        '403': {$ref: '#/components/responses/Error403'}
+        '404': {$ref: '#/components/responses/Error404'}
+        '409': {$ref: '#/components/responses/Error409'}
+  /api/v1/admin/ai/pictures:
+    get:
+      operationId: listStudioPictures
+      tags: [AI 写作助手]
+      summary: 按文件名查找本账号媒体库的图片，每页 12 张
+      security: [{adminSession: []}]
+      parameters:
+        - {in: query, name: q, schema: {type: string, maxLength: 200}}
+        - {in: query, name: page, schema: {type: integer, minimum: 1}}
+      responses:
+        '200':
+          description: 成功
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  code: {type: string, example: '0000'}
+                  data: {type: array, items: {$ref: '#/components/schemas/StudioPicture'}}
+        '400': {$ref: '#/components/responses/Error400'}
+        '401': {$ref: '#/components/responses/Error401'}
+        '403': {$ref: '#/components/responses/Error403'}
+  /api/v1/admin/ai/search:
+    post:
+      operationId: searchStudioWeb
+      tags: [AI 写作助手]
+      summary: 按站主提供的词搜索资料或图片来源
+      security: [{adminSession: []}]
+      parameters: [{$ref: '#/components/parameters/WriteHeader'}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/StudioWebQuery'}
+      responses:
+        '200':
+          description: 成功
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  code: {type: string, example: '0000'}
+                  data: {type: array, items: {$ref: '#/components/schemas/StudioWebResult'}}
+        '400': {$ref: '#/components/responses/Error400'}
+        '401': {$ref: '#/components/responses/Error401'}
+        '403': {$ref: '#/components/responses/Error403'}
+        '503': {description: 外部检索暂时不可用。}
   /api/v1/admin/ai/models:
     get:
       operationId: listStudioAiModels
@@ -157,6 +498,20 @@ paths:
   /api/v1/admin/ai/conversations/{id}:
     parameters:
       - {$ref: '#/components/parameters/Id'}
+    delete:
+      operationId: deleteStudioAiConversation
+      tags: [AI 写作助手]
+      summary: 删除自己的整段对话
+      description: 永久删除消息、任务和已绑定的私有文件。已发布文章和媒体库图片保留。排队或生成中返回 409。首条请求编号的摘要单独保留，以拦截迟到的重复投递。
+      security: [{adminSession: []}]
+      parameters: [{$ref: '#/components/parameters/WriteHeader'}]
+      responses:
+        '200': {description: 已删除，返回成功信封，data 为空。}
+        '400': {$ref: '#/components/responses/Error400'}
+        '401': {$ref: '#/components/responses/Error401'}
+        '403': {$ref: '#/components/responses/Error403'}
+        '404': {$ref: '#/components/responses/Error404'}
+        '409': {$ref: '#/components/responses/Error409'}
     get:
       operationId: getStudioAiConversation
       tags: [AI 写作助手]
@@ -727,6 +1082,102 @@ paths:
           $ref: '#/components/responses/Error401'
         '403':
           $ref: '#/components/responses/Error403'
+  /api/v1/music:
+    get:
+      operationId: listMusic
+      tags: [媒体]
+      summary: 按歌单顺序读取就绪且公开的曲目
+      responses:
+        '200':
+          description: 曲目列表，音频地址为 /media/{mediaId}。
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [code, info, data]
+                properties:
+                  code: {type: string, enum: ['0000']}
+                  info: {type: string}
+                  data: {type: array, items: {$ref: '#/components/schemas/MusicTrack'}}
+  /api/v1/admin/music/upload:
+    post:
+      operationId: uploadMusic
+      tags: [媒体]
+      summary: 上传音频或导入 MP4 的第一条音轨
+      description: 支持 MP3、M4A、WAV、FLAC、OGG 和 MP4，每个文件最多 25 MB。MP4 只保存独立的私密 M4A 音频，无音轨返回 400。提交歌单前不会自动公开。
+      security: [{adminSession: []}]
+      parameters:
+        - $ref: '#/components/parameters/WriteHeader'
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              required: [file]
+              properties:
+                file: {type: string, format: binary}
+      responses:
+        '200': {$ref: '#/components/responses/OkMediaAsset'}
+        '400': {$ref: '#/components/responses/Error400'}
+        '401': {$ref: '#/components/responses/Error401'}
+        '403': {$ref: '#/components/responses/Error403'}
+        '409': {$ref: '#/components/responses/Error409'}
+        '413': {$ref: '#/components/responses/Error413'}
+  /api/v1/admin/music/extract/{id}:
+    post:
+      operationId: extractMusicFromVideo
+      tags: [媒体]
+      summary: 从站主媒体库中的 MP4 提取第一条音轨
+      description: 创建新的私密 M4A 文件，原视频及其可见性保持不变。无音轨返回 400，非本人视频返回 404。
+      security: [{adminSession: []}]
+      parameters:
+        - $ref: '#/components/parameters/Id'
+        - $ref: '#/components/parameters/WriteHeader'
+      responses:
+        '200': {$ref: '#/components/responses/OkMediaAsset'}
+        '400': {$ref: '#/components/responses/Error400'}
+        '401': {$ref: '#/components/responses/Error401'}
+        '403': {$ref: '#/components/responses/Error403'}
+        '404': {$ref: '#/components/responses/Error404'}
+        '409': {$ref: '#/components/responses/Error409'}
+  /api/v1/admin/music:
+    get:
+      operationId: getMusicEditor
+      tags: [媒体]
+      summary: 读取站主歌单、可选音频和可提取音轨的 MP4 视频
+      security: [{adminSession: []}]
+      responses:
+        '200': {$ref: '#/components/responses/OkMusicEditor'}
+        '401': {$ref: '#/components/responses/Error401'}
+    put:
+      operationId: replacePlaylist
+      tags: [媒体]
+      summary: 保存完整歌单及指定音频的访问权限
+      description: 按数组顺序播放，曲目不可重复。首次保存版本为 0。版本冲突整次回滚，需重新读取。移出不改变媒体权限。
+      security: [{adminSession: []}]
+      parameters:
+        - $ref: '#/components/parameters/WriteHeader'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [version, tracks]
+              properties:
+                version: {type: integer, format: int64, minimum: 0}
+                tracks: {type: array, maxItems: 200, items: {$ref: '#/components/schemas/MusicTrack'}}
+                visibilityChanges:
+                  type: object
+                  description: 以本次歌单中的媒体 ID 为键，仅提交有变动的歌曲。
+                  additionalProperties: {type: string, enum: [PUBLIC, PRIVATE]}
+      responses:
+        '200': {$ref: '#/components/responses/OkMusicEditor'}
+        '400': {$ref: '#/components/responses/Error400'}
+        '401': {$ref: '#/components/responses/Error401'}
+        '403': {$ref: '#/components/responses/Error403'}
+        '409': {$ref: '#/components/responses/Error409'}
   /api/v1/admin/media:
     post:
       operationId: uploadAdminMedia
@@ -823,7 +1274,7 @@ paths:
       tags:
         - 媒体
       summary: 删除自己的媒体文件
-      description: 移除封面、图标、头像及正文引用后再删除，草稿和回收站的记录也可能阻止删除。仍有引用或文件所在存储未启用时返回 409，成功时 data 为 null。
+      description: 移除歌单、封面、图标、头像及正文引用后再删除，草稿和回收站的记录也可能阻止删除。仍有引用或文件所在存储未启用时返回 409，成功时 data 为 null。
       security:
         - adminSession: []
       parameters:
@@ -854,9 +1305,13 @@ paths:
         - adminSession: []
       parameters:
         - $ref: '#/components/parameters/Id'
+        - name: Range
+          in: header
+          description: 音频支持单段字节范围。
+          schema: {type: string, example: 'bytes=0-1023'}
       responses:
         '200':
-          description: 文件字节。识别的图片与 MP4 可内联显示，其他文件按附件下载。
+          description: 文件字节。识别的图片、音频与 MP4 可内联显示，其他文件按附件下载。
           headers:
             Content-Disposition:
               schema:
@@ -893,10 +1348,22 @@ paths:
               schema:
                 type: string
                 format: binary
+            audio/*:
+              schema: {type: string, format: binary}
             application/octet-stream:
               schema:
                 type: string
                 format: binary
+        '206':
+          description: 请求范围内的音频字节。
+          headers:
+            Content-Range:
+              schema: {type: string}
+          content:
+            audio/*:
+              schema: {type: string, format: binary}
+        '416':
+          description: 音频范围无效、越界或包含多段。
         '400':
           $ref: '#/components/responses/Error400'
         '404':
@@ -1003,7 +1470,7 @@ paths:
         - 文章
       operationId: listPublicArticles
       summary: 分页查看公开文章
-      description: 只显示已发布、公开且未回收的内容。按首次发布时间和 ID 倒序，同一请求的筛选条件共同生效。
+      description: 只显示已发布、公开且未回收的内容。按文章发布时间和 ID 倒序，同一请求的筛选条件共同生效。
       parameters:
         - name: type
           in: query
@@ -1194,6 +1661,87 @@ paths:
           $ref: '#/components/responses/Error404'
         '409':
           $ref: '#/components/responses/Error409'
+  /api/v1/admin/articles/schedule:
+    post:
+      tags: [文章]
+      operationId: createScheduledArticle
+      summary: 新建文章并定时发布
+      description: 定时发布需提供完整标题与带时区的未来时间，预约成功时保留草稿状态。到期前不公开文章或授权文件，届时按原可见性发布。已预约文章请使用更新预约或取消接口，普通保存和立即发布会返回冲突。
+      security:
+        - adminSession: []
+      parameters:
+        - $ref: '#/components/parameters/WriteHeader'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              allOf:
+                - $ref: '#/components/schemas/ArticleDraftInput'
+                - type: object
+                  required: [title, publicationTime]
+                  properties:
+                    publicationTime: { type: string, format: date-time, example: '2030-05-07T08:30:00+08:00' }
+      responses:
+        '200': { $ref: '#/components/responses/OkManagedArticle' }
+        '400': { $ref: '#/components/responses/Error400' }
+        '401': { $ref: '#/components/responses/Error401' }
+        '403': { $ref: '#/components/responses/Error403' }
+        '404': { $ref: '#/components/responses/Error404' }
+        '409': { $ref: '#/components/responses/Error409' }
+  /api/v1/admin/articles/{id}/schedule:
+    post:
+      tags: [文章]
+      operationId: scheduleArticle
+      summary: 定时发布已有文章或更新预约
+      description: 提交完整内容、version 和带时区的未来时间。已发表文章将立即下线，重新预约以新时间为准。到期前不公开文章或授权文件，届时按原可见性发布。已预约文章请使用更新预约或取消接口，普通保存和立即发布会返回冲突。
+      security:
+        - adminSession: []
+      parameters:
+        - $ref: '#/components/parameters/Id'
+        - $ref: '#/components/parameters/WriteHeader'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              allOf:
+                - $ref: '#/components/schemas/ArticleSaveInput'
+                - type: object
+                  required: [title, publicationTime]
+                  properties:
+                    publicationTime: { type: string, format: date-time, example: '2030-05-07T08:30:00+08:00' }
+      responses:
+        '200': { $ref: '#/components/responses/OkManagedArticle' }
+        '400': { $ref: '#/components/responses/Error400' }
+        '401': { $ref: '#/components/responses/Error401' }
+        '403': { $ref: '#/components/responses/Error403' }
+        '404': { $ref: '#/components/responses/Error404' }
+        '409': { $ref: '#/components/responses/Error409' }
+  /api/v1/admin/articles/{id}/cancel-schedule:
+    post:
+      tags: [文章]
+      operationId: cancelScheduledArticle
+      summary: 取消定时发布
+      description: 仅取消当前版本的预约，文章保持草稿或下线状态。
+      security:
+        - adminSession: []
+      parameters:
+        - $ref: '#/components/parameters/Id'
+        - $ref: '#/components/parameters/WriteHeader'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ArticleVersionInput'
+      responses:
+        '200': { $ref: '#/components/responses/OkManagedArticle' }
+        '400': { $ref: '#/components/responses/Error400' }
+        '401': { $ref: '#/components/responses/Error401' }
+        '403': { $ref: '#/components/responses/Error403' }
+        '404': { $ref: '#/components/responses/Error404' }
+        '409': { $ref: '#/components/responses/Error409' }
   /api/v1/admin/articles/{id}/autosave:
     put:
       tags:
@@ -1820,6 +2368,11 @@ components:
       name: JSESSIONID
       description: 登录后由浏览器自动携带。
   parameters:
+    DecisionRole:
+      name: as
+      in: query
+      description: 仅可选择已登录的身份。双登录默认读者，指定身份过期时返回 401。
+      schema: {type: string, enum: [READER, OWNER]}
     StudioAiTaskKey:
       name: key
       in: path
@@ -2288,6 +2841,32 @@ components:
             code: '0000'
             info: 已退出
             data: null
+    OkMusicEditor:
+      description: 最新歌单版本和音频库。
+      content:
+        application/json:
+          schema:
+            type: object
+            required: [code, info, data]
+            properties:
+              code: {type: string, enum: ['0000']}
+              info: {type: string}
+              data:
+                type: object
+                required: [version, tracks, library]
+                properties:
+                  version: {type: integer, format: int64}
+                  tracks: {type: array, items: {$ref: '#/components/schemas/MusicTrack'}}
+                  library:
+                    type: array
+                    items:
+                      type: object
+                      required: [mediaId, name, visibility, mime]
+                      properties:
+                        mediaId: {type: integer, format: int64}
+                        name: {type: string}
+                        visibility: {type: string, enum: [PUBLIC, PRIVATE]}
+                        mime: {type: string, description: video/mp4 需先提取音轨才能加入歌单}
     OkMediaAsset:
       description: 操作成功
       content:
@@ -2750,6 +3329,73 @@ components:
               data:
                 $ref: '#/components/schemas/ToolAdmin'
   schemas:
+    DecisionSuccess:
+      type: object
+      required: [code, info, data]
+      properties:
+        code: {type: string, enum: ['0000']}
+        info: {type: string}
+    DecisionAuthor:
+      type: object
+      properties:
+        nickname: {type: string}
+        owner: {type: boolean, description: 作者是否为站主}
+        mine: {type: boolean, description: 是否由当前账号发布}
+        removable: {type: boolean, description: 当前账号能否移除这条内容}
+    DecisionInput:
+      type: object
+      required: [date, title]
+      properties:
+        date: {type: string, format: date, description: 做决定的那一天}
+        title: {type: string, minLength: 1, maxLength: 80}
+        detail: {type: string, maxLength: 1000, default: ''}
+    Decision:
+      allOf:
+        - $ref: '#/components/schemas/DecisionInput'
+        - type: object
+          properties:
+            id: {type: integer, format: int64}
+            author: {$ref: '#/components/schemas/DecisionAuthor'}
+            createdAt: {type: string, format: date-time, description: 实际发布时间}
+            commentCount: {type: integer, format: int64}
+            images:
+              type: array
+              maxItems: 4
+              description: 按发布顺序排列的站内配图地址。纯文字决定返回空数组。
+              items: {type: string}
+    DecisionMessage:
+      type: object
+      required: [body]
+      properties:
+        body: {type: string, minLength: 1, maxLength: 1000}
+    DecisionComment:
+      allOf:
+        - $ref: '#/components/schemas/DecisionMessage'
+        - type: object
+          properties:
+            id: {type: integer, format: int64}
+            decisionId: {type: integer, format: int64}
+            author: {$ref: '#/components/schemas/DecisionAuthor'}
+            createdAt: {type: string, format: date-time}
+    DecisionBoard:
+      type: object
+      properties:
+        viewer:
+          type: object
+          nullable: true
+          properties:
+            nickname: {type: string}
+            role: {type: string, enum: [READER, OWNER]}
+            switchable: {type: boolean}
+        days:
+          type: array
+          items:
+            type: object
+            properties:
+              date: {type: string, format: date}
+              count: {type: integer, format: int64}
+        items: {type: array, items: {$ref: '#/components/schemas/Decision'}}
+        total: {type: integer, format: int64}
     StudioAiTask:
       type: object
       required: [conversationId, requestId, state, action, articleType, attempt, userMessageId]
@@ -2803,6 +3449,78 @@ components:
           nullable: true
           description: 成功发布后写入助手消息，可用于打开 /articles/{slug}。其余消息为 null。
         createdAt: {type: string, format: date-time}
+    StudioReviewInput:
+      type: object
+      required: [operation, fields]
+      properties:
+        operation: {type: string, enum: [create_draft, update_article, update_article_metadata, change_visibility, insert_image, restore_article]}
+        fields:
+          type: object
+          description: 除新建草稿外必须带 articleId 与 version。只提交要修改的字段。日期使用北京时间，分类用现有名称。局部替换要求 findText 只出现一次。
+          properties:
+            articleId: {type: integer, format: int64}
+            version: {type: integer, minimum: 0}
+            title: {type: string}
+            summary: {type: string}
+            tags: {type: array, items: {type: string}}
+            bodyMarkdown: {type: string}
+            findText: {type: string}
+            replaceWith: {type: string}
+            category: {type: string}
+            contentDate: {type: string, description: 记录日期，空串清除。}
+            publishedDate: {type: string, format: date}
+            articleType: {type: string, enum: [TECH, LIFE, DIARY, PAGE]}
+            visibility: {type: string, enum: [PRIVATE, PUBLIC]}
+            mediaId: {type: integer, format: int64}
+            alt: {type: string}
+            afterText: {type: string}
+            restoreVersion: {type: integer, minimum: 0}
+    StudioReviewConfirm:
+      type: object
+      properties:
+        version: {type: integer, nullable: true, description: 原文版本。新草稿传 null。}
+        publicMedia: {type: array, items: {type: integer, format: int64}, description: 经过明确确认的文件编号，顺序与 expose 一致。}
+    StudioReviewTicket:
+      type: object
+      properties:
+        id: {type: integer, format: int64}
+        requestId: {type: string, nullable: true}
+        operation: {type: string}
+        state: {type: string, enum: [PENDING, APPLIED, DISMISSED]}
+        articleId: {type: integer, format: int64, nullable: true}
+        version: {type: integer, nullable: true}
+    StudioReviewPreview:
+      type: object
+      properties:
+        ticket: {$ref: '#/components/schemas/StudioReviewTicket'}
+        before: {type: object, nullable: true, description: 原文完整可编辑字段与 publishedAt，新草稿为 null。}
+        after: {type: object, description: 预期可编辑字段与 publishedAt。}
+        status: {type: string}
+        expose: {type: array, items: {$ref: '#/components/schemas/StudioPicture'}}
+    StudioPicture:
+      type: object
+      properties:
+        id: {type: integer, format: int64}
+        name: {type: string}
+        visibility: {type: string}
+    StudioRevision:
+      type: object
+      properties:
+        version: {type: integer}
+        title: {type: string}
+        savedAt: {type: string, format: date-time}
+    StudioWebQuery:
+      type: object
+      required: [query]
+      properties:
+        query: {type: string, maxLength: 100}
+        pictures: {type: boolean}
+    StudioWebResult:
+      type: object
+      properties:
+        title: {type: string}
+        url: {type: string, format: uri}
+        description: {type: string}
     StudioAiDetail:
       allOf:
         - {$ref: '#/components/schemas/StudioAiConversation'}
@@ -2811,6 +3529,7 @@ components:
           properties:
             latestTask: {allOf: [{$ref: '#/components/schemas/StudioAiTask'}], nullable: true, description: 优先显示正在处理的任务。}
             failedTasks: {type: array, items: {$ref: '#/components/schemas/StudioAiTask'}}
+            reviews: {type: array, items: {$ref: '#/components/schemas/StudioReviewTicket'}}
             messages: {type: array, items: {$ref: '#/components/schemas/StudioAiMessage'}}
     StudioAiSend:
       type: object
@@ -2952,8 +3671,8 @@ components:
     ReaderVerificationCode:
       type: string
       writeOnly: true
-      pattern: '^[A-Za-z0-9_-]{22}$'
-      description: 按用途发到邮箱的 22 位验证码，15 分钟内有效，单次使用。
+      pattern: '^[0-9]{6}$'
+      description: 按用途发到邮箱的 6 位随机数字验证码，保留前导零。15 分钟内有效，单次使用，重发替换旧码。
     ReaderNewPassword:
       type: string
       format: password
@@ -3003,6 +3722,13 @@ components:
         nickname:
           type: string
           description: 显示名，可能为空字符串
+    MusicTrack:
+      type: object
+      required: [mediaId, title]
+      properties:
+        mediaId: {type: integer, format: int64, minimum: 1}
+        title: {type: string, minLength: 1, maxLength: 160}
+        artist: {type: string, maxLength: 160}
     MediaAsset:
       type: object
       required:
@@ -3199,6 +3925,15 @@ components:
           description: 内容所属日期，如 2026-11-25。
           format: date
           nullable: true
+        publicationTime:
+          type: string
+          nullable: true
+          description: 带时区偏移的 ISO 8601 发布时间。普通保存不得晚于当前时间，省略或 null 保持原值，空串只清除草稿预设。定时发布要求未来时间。
+          example: '2026-05-07T00:18:26+08:00'
+        publicMedia:
+          type: array
+          items: { type: integer, format: int64 }
+          description: 已确认随文章公开的私密文件编号。定时发布时只记录授权，到期再核对并公开。
         featuredRank:
           type: integer
           format: int32
@@ -3266,6 +4001,15 @@ components:
           description: 内容所属日期，如 2026-11-25。
           format: date
           nullable: true
+        publicationTime:
+          type: string
+          nullable: true
+          description: 带时区偏移的 ISO 8601 发布时间。普通保存不得晚于当前时间，省略或 null 保持原值，空串只清除草稿预设。定时发布要求未来时间。
+          example: '2026-05-07T00:18:26+08:00'
+        publicMedia:
+          type: array
+          items: { type: integer, format: int64 }
+          description: 已确认随文章公开的私密文件编号。定时发布时只记录授权，到期再核对并公开。
         featuredRank:
           type: integer
           format: int32
@@ -3381,9 +4125,22 @@ components:
           format: date-time
         publishedAt:
           type: string
-          description: 首次发布时间。
+          description: 文章发布时间，站主可修改。
           format: date-time
           nullable: true
+        draftPublishedAt:
+          type: string
+          description: 草稿预设的发布时间，发布后清空。
+          format: date-time
+          nullable: true
+        scheduledAt:
+          type: string
+          format: date-time
+          nullable: true
+          description: 已确认的定时发布时间，取消或到期成功后清空。
+        scheduleFailed:
+          type: boolean
+          description: 本次定时发布遇到业务校验失败，需重新安排或取消。
         deletedAt:
           type: string
           description: 回收时间；非空表示在回收站。
@@ -3462,7 +4219,7 @@ components:
           nullable: true
         publishedAt:
           type: string
-          description: 首次发布时间。
+          description: 文章发布时间。
           format: date-time
       required:
         - id
@@ -3529,7 +4286,7 @@ components:
           nullable: true
         publishedAt:
           type: string
-          description: 首次发布时间。
+          description: 文章发布时间。
           format: date-time
         bodyMarkdown:
           type: string

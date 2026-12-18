@@ -29,7 +29,7 @@ public class ReaderIdentityService {
     private static final String DOMAIN_LABEL = "[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?";
     private static final Pattern EMAIL = Pattern.compile(EMAIL_ATOM + "(?:\\." + EMAIL_ATOM + ")*@"
             + DOMAIN_LABEL + "(?:\\." + DOMAIN_LABEL + ")+");
-    private static final Pattern CODE = Pattern.compile("[A-Za-z0-9_-]{22}");
+    private static final Pattern CODE = Pattern.compile("[0-9]{6}");
     private static final Pattern TOKEN = Pattern.compile("[A-Za-z0-9_-]{43}");
     private static final SecureRandom RANDOM = new SecureRandom();
     private final IReaderAccountRepository readers;
@@ -50,8 +50,14 @@ public class ReaderIdentityService {
         if (purpose == ReaderChallenge.VERIFY) readers.ensurePending(email);
         Optional<ReaderAccount> account = readers.lock(email);
         if (account.isEmpty() || !eligible(account.get(), purpose)) return;
-        String code = secret(16);
-        readers.replaceChallenge(account.get().id(), purpose, digest(code));
+        long id = account.get().id();
+        // 短码单独加盐慢哈希。重发时排除上一条码，避免旧邮件意外仍能通过。
+        String previous = readers.challengeHash(id, purpose);
+        String code;
+        do {
+            code = String.format(Locale.ROOT, "%06d", RANDOM.nextInt(1_000_000));
+        } while (matchesCode(code, previous));
+        readers.replaceChallenge(id, purpose, passwords.encode(code));
         // 投递失败时回滚替换操作，先前尚未过期的验证码仍可使用。
         mail.deliver(email, purpose, code);
     }
@@ -116,11 +122,16 @@ public class ReaderIdentityService {
 
     private ReaderAccount redeem(String email, String code, ReaderChallenge purpose) {
         ReaderAccount account = readers.lock(normalize(email)).filter(value -> eligible(value, purpose)).orElse(null);
-        if (account == null || code == null || !CODE.matcher(code).matches()
-                || !readers.consume(account.id(), purpose, digest(code))) {
+        String hash = account == null ? null : readers.challengeHash(account.id(), purpose);
+        if (account == null || code == null || !CODE.matcher(code).matches() || !matchesCode(code, hash)
+                || !readers.consume(account.id(), purpose, hash)) {
             throw SiteException.invalid("验证码无效或已过期");
         }
         return account;
+    }
+
+    private boolean matchesCode(String code, String hash) {
+        return hash != null && passwords.matches(code, hash);
     }
 
     private boolean eligible(ReaderAccount account, ReaderChallenge purpose) {

@@ -32,7 +32,7 @@ import static org.junit.jupiter.api.Assertions.*;
 @EnabledIfEnvironmentVariable(named = "BLOG_TEST_INBOX_PYTHON", matches = ".+")
 class ReaderIdentityHttpIT {
     private static final String ROOT = "/api/v1/reader";
-    private static final Pattern CODE = Pattern.compile("(?m)^([A-Za-z0-9_-]{22})\\s*$");
+    private static final Pattern CODE = Pattern.compile("(?m)^([0-9]{6})\\s*$");
     private static Path inbox;
     private static Process smtp;
     @Autowired private TestRestTemplate http;
@@ -90,6 +90,13 @@ class ReaderIdentityHttpIT {
             expect(lookup, HttpMethod.GET, null, both, HttpStatus.NOT_FOUND);
             expect(change, HttpMethod.PUT, Map.of("status", "ACTIVE"), both, HttpStatus.NOT_FOUND);
             String verification = codeFor(email, "验证注册邮箱");
+            String stored = db.queryForObject("SELECT code_hash FROM reader_challenge WHERE reader_id=? AND purpose='VERIFY'", String.class, readerId);
+            assertNotNull(stored);
+            assertTrue(stored.startsWith("$2"));
+            for (String invalid : new String[]{"12345", "1234567", "123abc", "a".repeat(22)}) {
+                send("/verification", Map.of("email", email, "code", invalid, "nickname", "读者", "password", firstPassword),
+                        both, HttpStatus.BAD_REQUEST);
+            }
             var register = Map.of("email", email, "code", verification, "nickname", "真实读者", "password", firstPassword);
             send("/verification", register, both, HttpStatus.OK);
             assertEquals("ACTIVE", state(email));
@@ -230,6 +237,7 @@ class ReaderIdentityHttpIT {
                 try (InputStream input = Files.newInputStream(path)) {
                     MimeMessage mail = new MimeMessage(Session.getInstance(new Properties()), input);
                     if (!email.equals(mail.getHeader("To", "")) || !mail.getSubject().contains(subject)) continue;
+                    assertTrue(mail.getSubject().contains("春日部邮局"));
                     var matcher = CODE.matcher((String) mail.getContent());
                     assertTrue(matcher.find(), "实际收到的 MIME 邮件缺少验证码");
                     String received = matcher.group(1);

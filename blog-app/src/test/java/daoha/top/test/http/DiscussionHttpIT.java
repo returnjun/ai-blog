@@ -70,6 +70,32 @@ class DiscussionHttpIT {
         return headers;
     }
 
+    @Test void switchedReaderCannotPostReadOrWithdrawFromAnOldTabEvenWithTheSameNickname() {
+        var alice = reader("同名读者");
+        var bob = reader("同名读者");
+        String path = draft("TECH");
+        ok(call(author.headers(), POST, path + "/publish", Map.of("version", 0)));
+        long aliceId = ok(call(alice, GET, READER + "/session", null)).path("id").asLong();
+        long bobId = ok(call(bob, GET, READER + "/session", null)).path("id").asLong();
+        assertNotEquals(aliceId, bobId);
+        String header = "X-Blog-Expected-Author";
+        bob.set(header, "READER:" + aliceId);
+        var denied = call(bob, POST, mine, Map.of("body", "旧标签页的草稿"));
+        assertStatus(409, denied);
+        assertTrue(denied.getBody().path("info").asText().contains("账号已切换"));
+        assertStatus(409, call(bob, GET, mine, null));
+        assertEquals(0, jdbc.queryForObject("SELECT COUNT(*) FROM article_comment WHERE reader_id=?", Integer.class, bobId));
+
+        alice.set(header, "READER:" + aliceId);
+        long id = ok(call(alice, POST, mine, Map.of("body", "原账号提交"))).path("id").asLong();
+        assertEquals(aliceId, jdbc.queryForObject("SELECT reader_id FROM article_comment WHERE id=?", Long.class, id));
+        assertEquals(1, total(call(alice, GET, mine, null)));
+        assertStatus(409, call(bob, DELETE, READER + "/comments/" + id, null));
+        assertEquals("PENDING", dbStatus(id));
+        ok(call(alice, DELETE, READER + "/comments/" + id, null));
+        assertEquals("WITHDRAWN", dbStatus(id));
+    }
+
     @Test void readerAndModeratorSeeOnlyTheirOwnScopeAndPublishedCounts() {
         var alice = reader("读者甲");
         var bob = reader("读者乙");

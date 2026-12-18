@@ -58,11 +58,27 @@ public interface IArticleDao {
     /** 自动保存只接受草稿；传入完整可编辑字段、ownerId、id 和读取到的 version。 */
     int autosaveDraft(ArticlePO article);
 
-    /** 管理员明确提交完整编辑内容，保留当前发布状态和首次发布时间。 */
+    /** 管理员保存编辑内容，保留发布状态，允许同时调整发布时间。 */
     int saveEdits(ArticlePO article);
 
     /** 发布草稿或重新上线；私密文章发布后仍只对站主可见。 */
     int publish(@Param("ownerId") long ownerId, @Param("id") long id, @Param("version") int version);
+
+    /** 明确公开发布，允许在同一版本变更中指定首次显示日期。 */
+    int publishPublic(@Param("ownerId") long ownerId, @Param("id") long id, @Param("version") int version,
+                      @Param("publishedAt") LocalDateTime publishedAt);
+
+    /** 同一版本内保存内容并预约或改期。已发布文章先下线，授权仅在到期时使用。 */
+    int schedule(ArticlePO article);
+
+    int cancelSchedule(@Param("ownerId") long ownerId, @Param("id") long id, @Param("version") int version);
+
+    /** 到期轮询只读取站主、文章 ID 与版本，提交结果时再次检查到期条件。 */
+    List<ArticlePO> due(@Param("limit") int limit);
+
+    int publishDue(@Param("ownerId") long ownerId, @Param("id") long id, @Param("version") int version);
+
+    int failSchedule(@Param("ownerId") long ownerId, @Param("id") long id, @Param("version") int version);
 
     /** 将已发布内容下线。 */
     int takeOffline(@Param("ownerId") long ownerId, @Param("id") long id, @Param("version") int version);

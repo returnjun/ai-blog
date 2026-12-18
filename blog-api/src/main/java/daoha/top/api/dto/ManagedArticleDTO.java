@@ -8,4 +8,5 @@ import java.util.List;
 public record ManagedArticleDTO(long id, String slug, String articleType, String title, String summary,
         String bodyMarkdown, Long categoryId, Long coverMediaId, List<String> tags, String visibility,
         LocalDate contentDate, Integer featuredRank, String status, int version,
-        Instant createdAt, Instant updatedAt, Instant publishedAt, Instant deletedAt) {}
+        Instant createdAt, Instant updatedAt, Instant publishedAt, Instant deletedAt, Instant draftPublishedAt,
+        Instant scheduledAt, boolean scheduleFailed) {}

@@ -64,6 +64,11 @@
             duration_ms = #{durationMs}, status = 'READY'
         WHERE owner_id = #{ownerId} AND id = #{id} AND status = 'UPLOADING'
     </update>
+    <update id="revokeScheduledDisclosure">
+        UPDATE article SET schedule_failed = TRUE, scheduled_media = NULL, version = version + 1
+        WHERE owner_id = #{ownerId} AND scheduled_at IS NOT NULL AND schedule_failed = FALSE
+          AND JSON_CONTAINS(scheduled_media, JSON_ARRAY(#{id}))
+    </update>
     <update id="updateVisibility">
         UPDATE media_asset SET visibility = #{visibility}
         WHERE owner_id = #{ownerId} AND id = #{id} AND status = 'READY'
@@ -76,7 +81,8 @@
 
     <!-- 匹配完整数字 ID，包括链接后的参数、片段或 Markdown 标点。/media/12 不引用 /media/1。 -->
     <sql id="mediaPathPattern">
-        CONVERT(CONCAT('/media/0*', CAST(#{id} AS CHAR), '([^0-9]|$)') USING utf8mb4) COLLATE utf8mb4_0900_as_cs
+        CONVERT(CONCAT('(^|[[:space:](&lt;"''])/media/0*', CAST(#{id} AS CHAR),
+                       '(?![0-9A-Za-z_/%-]|[.][0-9A-Za-z])') USING utf8mb4) COLLATE utf8mb4_0900_as_cs
     </sql>
     <!-- 不按归属或发布状态过滤，避免遗漏其他内容对同一文件的引用。 -->
     <sql id="anyReference">
@@ -88,6 +94,8 @@
         OR EXISTS (SELECT 1 FROM tool_catalog
                    WHERE icon_media_id = #{id} OR REGEXP_LIKE(description, <include refid="mediaPathPattern"/>, 'c'))
         OR EXISTS (SELECT 1 FROM studio_ai_message WHERE JSON_CONTAINS(media_ids, JSON_ARRAY(#{id})))
+        OR EXISTS (SELECT 1 FROM site_setting WHERE setting_key LIKE 'music.playlist.%'
+                   AND JSON_CONTAINS(setting_value, JSON_OBJECT('mediaId', #{id}), '$.tracks'))
     </sql>
     <select id="hasReferences" resultType="boolean" flushCache="true" useCache="false">
         SELECT (<include refid="anyReference"/>)

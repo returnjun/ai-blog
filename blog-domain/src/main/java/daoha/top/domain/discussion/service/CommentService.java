@@ -1,5 +1,6 @@
 package daoha.top.domain.discussion.service;
 
+import daoha.top.domain.activity.service.StudioActivityService;
 import daoha.top.domain.discussion.adapter.port.IDiscussionArticlePort;
 import daoha.top.domain.discussion.adapter.repository.ICommentRepository;
 import daoha.top.domain.discussion.model.entity.ArticleComment;
@@ -16,10 +17,12 @@ public class CommentService {
     public record ThreadPage(boolean open, PageResult<ArticleComment> comments) {}
     private final IDiscussionArticlePort articles;
     private final ICommentRepository comments;
+    private final StudioActivityService activity;
 
-    public CommentService(IDiscussionArticlePort articles, ICommentRepository comments) {
+    public CommentService(IDiscussionArticlePort articles, ICommentRepository comments, StudioActivityService activity) {
         this.articles = articles;
         this.comments = comments;
+        this.activity = activity;
     }
 
     /** 开关、记录和数量来自同一数据库快照，关闭新留言后仍可阅读历史记录。 */
@@ -68,6 +71,7 @@ public class CommentService {
         if (!current.permitsModerationTo(target) || !comments.setStatus(id, current, target)) {
             throw SiteException.conflict("评论状态已变化，请刷新后重试");
         }
+        activity.record(ownerId, "COMMENT_MODERATE", id);
     }
 
     public boolean settings(long ownerId, long articleId) {
@@ -77,7 +81,9 @@ public class CommentService {
     @Transactional
     public boolean configure(long ownerId, long articleId, Boolean open) {
         if (open == null) throw SiteException.invalid("请指定是否开放新评论");
-        articles.setOpen(ownerId, articleId, open);
+        if (articles.setOpen(ownerId, articleId, open)) {
+            activity.record(ownerId, "COMMENT_CONFIG", articleId);
+        }
         return settings(ownerId, articleId);
     }
 

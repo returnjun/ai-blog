@@ -27,6 +27,8 @@ public interface StudioAiStore {
 
     Conversation create(long owner);
     List<Conversation> list(long owner);
+    /** Remove this owner's conversation and its private files atomically, only when no task is active. */
+    void deleteIdleConversation(long owner, long id);
     Conversation get(long owner, long id);
     List<Message> history(long owner, long id);
     /** Ascending message IDs, exclusive cursor. Limit is between 1 and 100. */
@@ -44,6 +46,9 @@ public interface StudioAiStore {
     Turn begin(long owner, long id, String requestId, String text, List<Long> mediaIds, List<Long> attachmentIds, String action, String articleType,
                String requestedModel, String resolvedModel);
     void finish(long owner, long id, String requestId, String lease, String text, String articleSlug);
+    void finish(long owner, long id, String requestId, String lease, String text, String articleSlug,
+                StudioAgent.State state);
+    StudioAgent.State agentState(long owner, long id, String requestId);
     void fail(long owner, long id, String requestId, String lease);
 
     /** All statuses for this owner. An empty query lists articles. Page numbering starts at 1. */

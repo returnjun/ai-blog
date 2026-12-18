@@ -1,5 +1,6 @@
 package daoha.top.domain.showcase.service;
 
+import daoha.top.domain.activity.service.StudioActivityService;
 import daoha.top.domain.publication.service.factory.PublicationRuleFactory;
 import daoha.top.domain.showcase.adapter.repository.IToolEntryRepository;
 import daoha.top.domain.showcase.model.entity.ToolEntry;
@@ -13,8 +14,9 @@ import org.springframework.transaction.annotation.Transactional;
 public class ToolEntryService extends ShowcaseEditor<ToolEntry> {
     private final IToolEntryRepository repository;
 
-    public ToolEntryService(IToolEntryRepository repository, PublicationRuleFactory publication) {
-        super(repository, publication);
+    public ToolEntryService(IToolEntryRepository repository, PublicationRuleFactory publication,
+                            StudioActivityService activity) {
+        super(repository, publication, activity, "TOOL_");
         this.repository = repository;
     }
 

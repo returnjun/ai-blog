@@ -16,6 +16,10 @@
         <result column="status" property="status"/>
         <result column="content_date" property="contentDate"/>
         <result column="published_at" property="publishedAt"/>
+        <result column="draft_published_at" property="draftPublishedAt"/>
+        <result column="scheduled_at" property="scheduledAt"/>
+        <result column="scheduled_media" property="scheduledMedia"/>
+        <result column="schedule_failed" property="scheduleFailed"/>
         <result column="featured_rank" property="featuredRank"/>
         <result column="version" property="version"/>
         <result column="deleted_at" property="deletedAt"/>
@@ -33,14 +37,18 @@
     <insert id="insertDraft" parameterType="daoha.top.infrastructure.dao.po.ArticlePO"
             useGeneratedKeys="true" keyProperty="id">
         INSERT INTO article (owner_id, slug, article_type, category_id, title, summary, body_markdown,
-                             cover_media_id, tags, visibility, content_date, featured_rank)
+                             cover_media_id, tags, visibility, content_date, draft_published_at, featured_rank)
         VALUES (#{ownerId}, #{slug}, #{articleType}, #{categoryId}, COALESCE(#{title}, ''), #{summary},
                 COALESCE(#{bodyMarkdown}, ''), #{coverMediaId}, COALESCE(#{tags}, JSON_ARRAY()),
-                COALESCE(#{visibility}, 'PRIVATE'), #{contentDate}, #{featuredRank})
+                COALESCE(#{visibility}, 'PRIVATE'), #{contentDate}, #{draftPublishedAt,jdbcType=TIMESTAMP}, #{featuredRank})
     </insert>
 
+    <sql id="ownedColumns">
+        <include refid="columns"/>, draft_published_at, scheduled_at, scheduled_media, schedule_failed
+    </sql>
+
     <select id="findOwnedById" resultMap="ArticleMap">
-        SELECT <include refid="columns"/> FROM article WHERE owner_id = #{ownerId} AND id = #{id}
+        SELECT <include refid="ownedColumns"/> FROM article WHERE owner_id = #{ownerId} AND id = #{id}
     </select>
 
     <sql id="ownedFilter">
@@ -58,7 +66,7 @@
     </sql>
 
     <select id="listOwned" resultMap="ArticleMap">
-        SELECT <include refid="columns"/> FROM article WHERE <include refid="ownedFilter"/>
+        SELECT <include refid="ownedColumns"/> FROM article WHERE <include refid="ownedFilter"/>
         ORDER BY updated_at DESC, id DESC LIMIT #{limit} OFFSET #{offset}
     </select>
 
@@ -123,11 +131,15 @@
     </select>
 
     <!-- 可空编辑字段按传入值完整替换，允许清空分类、摘要、封面、日期和精选排名。 -->
-    <sql id="editFields">
+    <sql id="contentFields">
         slug = #{slug}, article_type = #{articleType}, category_id = #{categoryId}, title = #{title},
         summary = #{summary}, body_markdown = #{bodyMarkdown}, cover_media_id = #{coverMediaId},
-        tags = #{tags}, visibility = #{visibility}, content_date = #{contentDate},
-        featured_rank = #{featuredRank}, version = version + 1
+        tags = #{tags}, visibility = #{visibility}, content_date = #{contentDate}, featured_rank = #{featuredRank}
+    </sql>
+
+    <sql id="editFields">
+        <include refid="contentFields"/>,
+        draft_published_at = #{draftPublishedAt,jdbcType=TIMESTAMP}, version = version + 1
     </sql>
 
     <sql id="ownedVersion">
@@ -136,18 +148,73 @@
 
     <update id="autosaveDraft">
         UPDATE article SET <include refid="editFields"/>
-        WHERE <include refid="ownedVersion"/> AND deleted_at IS NULL AND status = 'DRAFT'
+        WHERE <include refid="ownedVersion"/> AND deleted_at IS NULL AND status = 'DRAFT' AND scheduled_at IS NULL
     </update>
 
     <update id="saveEdits">
         UPDATE article SET <include refid="editFields"/>
-        WHERE <include refid="ownedVersion"/> AND deleted_at IS NULL
+        <if test="publishedAt != null">, published_at = #{publishedAt}</if>
+        WHERE <include refid="ownedVersion"/> AND deleted_at IS NULL AND scheduled_at IS NULL
     </update>
 
-    <update id="publish">
-        UPDATE article SET status = 'PUBLISHED', published_at = COALESCE(published_at, UTC_TIMESTAMP(6)),
-                           version = version + 1
+    <sql id="publishable">
         WHERE <include refid="ownedVersion"/> AND deleted_at IS NULL AND status IN ('DRAFT', 'OFFLINE')
+          AND scheduled_at IS NULL
+    </sql>
+
+    <update id="publish">
+        UPDATE article SET status = 'PUBLISHED',
+                           published_at = COALESCE(published_at, draft_published_at, UTC_TIMESTAMP(6)),
+                           draft_published_at = NULL, version = version + 1
+        <include refid="publishable"/>
+    </update>
+
+    <update id="publishPublic">
+        UPDATE article SET status = 'PUBLISHED', visibility = 'PUBLIC',
+                           published_at = COALESCE(#{publishedAt,jdbcType=TIMESTAMP}, published_at, draft_published_at, UTC_TIMESTAMP(6)),
+                           draft_published_at = NULL, version = version + 1
+        <include refid="publishable"/>
+    </update>
+
+    <sql id="clearSchedule">
+        scheduled_at = NULL, scheduled_media = NULL, schedule_failed = FALSE
+    </sql>
+
+    <update id="schedule">
+        UPDATE article SET <include refid="contentFields"/>,
+                           scheduled_at = #{scheduledAt,jdbcType=TIMESTAMP},
+                           scheduled_media = #{scheduledMedia}, schedule_failed = FALSE,
+                           status = CASE WHEN status = 'PUBLISHED' THEN 'OFFLINE' ELSE status END,
+                           version = version + 1
+        WHERE <include refid="ownedVersion"/> AND deleted_at IS NULL
+          AND status IN ('DRAFT', 'OFFLINE', 'PUBLISHED')
+          AND #{scheduledAt,jdbcType=TIMESTAMP} > UTC_TIMESTAMP(6)
+    </update>
+
+    <update id="cancelSchedule">
+        UPDATE article SET <include refid="clearSchedule"/>, version = version + 1
+        WHERE <include refid="ownedVersion"/> AND deleted_at IS NULL AND scheduled_at IS NOT NULL
+    </update>
+
+    <sql id="dueCondition">
+        schedule_failed = FALSE AND deleted_at IS NULL AND scheduled_at &lt;= UTC_TIMESTAMP(6)
+        AND status IN ('DRAFT', 'OFFLINE')
+    </sql>
+
+    <select id="due" resultMap="ArticleMap">
+        SELECT owner_id, id, version FROM article WHERE <include refid="dueCondition"/>
+        ORDER BY scheduled_at, id LIMIT #{limit}
+    </select>
+
+    <update id="publishDue">
+        UPDATE article SET status = 'PUBLISHED', published_at = scheduled_at, draft_published_at = NULL,
+                           <include refid="clearSchedule"/>, version = version + 1
+        WHERE <include refid="ownedVersion"/> AND <include refid="dueCondition"/>
+    </update>
+
+    <update id="failSchedule">
+        UPDATE article SET schedule_failed = TRUE, version = version + 1
+        WHERE <include refid="ownedVersion"/> AND <include refid="dueCondition"/>
     </update>
 
     <update id="takeOffline">
@@ -156,7 +223,7 @@
     </update>
 
     <update id="moveToTrash">
-        UPDATE article SET deleted_at = UTC_TIMESTAMP(6), version = version + 1
+        UPDATE article SET deleted_at = UTC_TIMESTAMP(6), <include refid="clearSchedule"/>, version = version + 1
         WHERE <include refid="ownedVersion"/> AND deleted_at IS NULL
     </update>
 

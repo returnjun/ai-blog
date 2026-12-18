@@ -11,6 +11,7 @@ import java.util.Optional;
 public interface IReaderAccountRepository {
     void ensurePending(String email);
     Optional<ReaderAccount> lock(String email);
+    String challengeHash(long readerId, ReaderChallenge purpose);
     void replaceChallenge(long readerId, ReaderChallenge purpose, String hash);
     boolean consume(long readerId, ReaderChallenge purpose, String hash);
     void activate(long readerId, String nickname, String passwordHash);

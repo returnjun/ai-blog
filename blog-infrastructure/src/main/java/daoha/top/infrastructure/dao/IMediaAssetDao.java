@@ -50,6 +50,8 @@ public interface IMediaAssetDao {
      */
     boolean hasReferences(@Param("id") long id);
 
+    int revokeScheduledDisclosure(@Param("ownerId") long ownerId, @Param("id") long id);
+
     /**
      * 删除的第一阶段。后台须先确认 UPLOADING 文件的上传任务已停止，再清理此类文件。
      * 在事务内调用 findOwnedForUpdate 锁定媒体，再调用本方法校验引用并标记 DELETING。

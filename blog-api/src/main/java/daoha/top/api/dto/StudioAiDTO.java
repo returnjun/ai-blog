@@ -15,5 +15,6 @@ public final class StudioAiDTO {
     public record Task(long conversationId, String requestId, String state, String action, String articleType, String model,
                        int attempt, String error, long userMessageId, Long assistantMessageId, String articleSlug, Instant submittedAt) {}
     public record Retry(Integer attempt) {}
-    public record Detail(long id, String title, Instant updatedAt, List<Message> messages, Task latestTask, List<Task> failedTasks) {}
+    public record Detail(long id, String title, Instant updatedAt, List<Message> messages, Task latestTask,
+                         List<Task> failedTasks,List<StudioEditDTO.Ticket> reviews) {}
 }

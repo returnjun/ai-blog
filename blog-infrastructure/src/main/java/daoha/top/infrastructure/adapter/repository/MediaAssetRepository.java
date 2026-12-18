@@ -44,6 +44,7 @@ public class MediaAssetRepository implements IMediaAssetRepository {
         return dao.listOwned(owner,null,null,offset,size).stream().map(this::model).toList();
     }
     public boolean visibility(long owner,long id,String visibility) { return dao.updateVisibility(owner,id,visibility)==1; }
+    public void revokeScheduledDisclosure(long owner, long id) { dao.revokeScheduledDisclosure(owner, id); }
     public boolean markDeleting(long owner,long id) { return dao.markDeleting(owner,id)==1; }
     public boolean remove(long owner,long id) { return dao.deleteAfterStorageRemoval(owner,id)==1; }
     private MediaAsset model(MediaAssetPO p) {

@@ -15,6 +15,7 @@ public interface IMediaAssetRepository {
     List<MediaAsset> list(long owner, long offset, int size);
     long count(long owner);
     boolean visibility(long owner, long id, String visibility);
+    void revokeScheduledDisclosure(long owner, long id);
     boolean markDeleting(long owner, long id);
     boolean remove(long owner, long id);
 }

@@ -3,16 +3,22 @@ package daoha.top.infrastructure.adapter.port;
 import daoha.top.domain.identity.adapter.port.IReaderMail;
 import daoha.top.domain.identity.model.valobj.ReaderChallenge;
 import daoha.top.domain.identity.service.ReaderAccessException;
+import jakarta.mail.MessagingException;
+import jakarta.mail.internet.MimeMessage;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.mail.MailException;
-import org.springframework.mail.SimpleMailMessage;
 import org.springframework.mail.javamail.JavaMailSender;
+import org.springframework.mail.javamail.MimeMessageHelper;
 import org.springframework.stereotype.Component;
+import java.io.UnsupportedEncodingException;
 
 /** 通过配置的 SMTP 邮箱发送一次性码；未配置时保留其他站点功能。 */
 @Component
 public class SmtpReaderMail implements IReaderMail {
+    private static final Logger log = LoggerFactory.getLogger(SmtpReaderMail.class);
     private final ObjectProvider<JavaMailSender> sender;
     private final String from;
     public SmtpReaderMail(ObjectProvider<JavaMailSender> sender, @Value("${personal-site.reader.mail-from:}") String from) {
@@ -22,17 +28,24 @@ public class SmtpReaderMail implements IReaderMail {
 
     public void deliver(String email, ReaderChallenge purpose, String code) {
         JavaMailSender smtp = sender.getIfAvailable();
-        if (smtp == null || from.isBlank()) throw unavailable();
+        if (smtp == null || from.isBlank()) {
+            log.warn("读者邮件未配置，操作={}", purpose);
+            throw unavailable();
+        }
         String action = purpose == ReaderChallenge.VERIFY ? "验证注册邮箱" : "重置读者密码";
-        SimpleMailMessage message = new SimpleMailMessage();
-        message.setFrom(from);
-        message.setTo(email);
-        message.setSubject("个人博客 · " + action);
-        message.setText("请在博客的" + action + "页面粘贴以下验证码：\n\n"
-                + code + "\n\n验证码 15 分钟内有效，只能使用一次。若非本人操作，请忽略此邮件。");
         try {
+            MimeMessage message = smtp.createMimeMessage();
+            MimeMessageHelper helper = new MimeMessageHelper(message, false, "UTF-8");
+            helper.setFrom(from, "春日部邮局");
+            helper.setTo(email);
+            helper.setSubject("春日部邮局 · " + action);
+            helper.setText("你正在春日部邮局" + action + "。请在原页面输入以下 6 位验证码。\n\n"
+                    + code + "\n\n验证码 15 分钟内有效，只能使用一次。请勿转发。若非本人操作，请忽略此邮件。");
             smtp.send(message);
-        } catch (MailException failure) {
+            log.info("发信服务器已接受读者邮件，操作={}", purpose);
+        } catch (MailException | MessagingException | UnsupportedEncodingException failure) {
+            // SMTP 异常原文可能包含收件地址或邮件正文。
+            log.warn("读者邮件提交失败，操作={}，错误类型={}", purpose, failure.getClass().getSimpleName());
             throw unavailable();
         }
     }

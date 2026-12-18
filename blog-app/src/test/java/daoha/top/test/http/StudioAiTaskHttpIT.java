@@ -9,13 +9,16 @@ import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.web.client.TestRestTemplate;
 import org.springframework.http.*;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.test.annotation.DirtiesContext;
 
 import java.util.Map;
 import java.util.UUID;
 import static org.junit.jupiter.api.Assertions.*;
 
 /** Real background worker, database and HTTP. A missing gateway key exercises the visible failure path. */
-@SpringBootTest(webEnvironment=SpringBootTest.WebEnvironment.RANDOM_PORT, properties="personal-site.ai.api-key=")
+@SpringBootTest(webEnvironment=SpringBootTest.WebEnvironment.RANDOM_PORT,
+        properties={"personal-site.ai.api-key=", "personal-site.ai.tasks.worker-enabled=true"})
+@DirtiesContext(classMode=DirtiesContext.ClassMode.AFTER_CLASS)
 class StudioAiTaskHttpIT {
     private static final String AI="/api/v1/admin/ai";
     @Autowired TestRestTemplate http;
