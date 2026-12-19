@@ -3,6 +3,7 @@ package daoha.top.infrastructure.adapter.port;
 import com.alibaba.fastjson.JSON;
 import com.alibaba.fastjson.JSONObject;
 import daoha.top.domain.studioai.StudioAiModel;
+import daoha.top.domain.studioai.StudioGateway;
 import daoha.top.domain.studioai.ArticleEdit;
 import daoha.top.types.exception.SiteException;
 import java.net.URI;
@@ -25,11 +26,8 @@ import java.util.concurrent.ExecutionException;
 import java.util.concurrent.Flow;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
-import org.springframework.beans.factory.annotation.Value;
-import org.springframework.stereotype.Component;
 
-/** OpenAI 兼容 Chat Completions。读工具只能通过当前会话的 Tools 访问资料。 */
-@Component
+/** 连接设置在每轮对话开始时固定，读工具只能通过当前会话的 Tools 访问资料。 */
 public final class StudioAiModelClient implements StudioAiModel {
     private static final Duration CHAT_TIMEOUT = Duration.ofSeconds(225);
     private static final Duration PUBLICATION_TIMEOUT = Duration.ofMinutes(7);
@@ -120,18 +118,22 @@ public final class StudioAiModelClient implements StudioAiModel {
     private final URI catalogEndpoint;
     private final String defaultModel;
     private final String apiKey;
-    private final HttpClient client = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(8))
+    private final String protocol;
+    private final boolean missingKey;
+    private static final HttpClient CLIENT = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(8))
             .followRedirects(HttpClient.Redirect.NEVER).build();
 
-    public StudioAiModelClient(
-            @Value("${personal-site.ai.endpoint:http://127.0.0.1:8899/v1/chat/completions}") String endpoint,
-            @Value("${personal-site.ai.model:gpt-4o}") String model,
-            @Value("${personal-site.ai.api-key:${PERSONAL_SITE_AI_API_KEY:}}") String apiKey) {
-        this.endpoint = URI.create(endpoint);
-        URI chatDirectory = this.endpoint.resolve(this.endpoint.getPath().endsWith("/") ? "../" : ".");
-        this.catalogEndpoint = chatDirectory.resolve(chatDirectory.getPath().endsWith("/chat/") ? "../models" : "models");
-        this.defaultModel = model;
-        this.apiKey = apiKey.trim();
+    StudioAiModelClient(StudioGateway gateway) {
+        this.endpoint = URI.create(gateway.endpoint());
+        this.protocol = gateway.protocol();
+        this.catalogEndpoint = endpoint.resolve(switch (protocol) {
+            case "OPENAI" -> "../models";
+            case "OLLAMA" -> "tags";
+            default -> "models";
+        });
+        this.defaultModel = gateway.defaultModel();
+        this.apiKey = gateway.apiKey();
+        this.missingKey = gateway.version() == 0 && apiKey.isEmpty();
     }
 
     @Override
@@ -143,22 +145,42 @@ public final class StudioAiModelClient implements StudioAiModel {
     @Override
     public Catalog catalog() {
         long deadline = System.nanoTime() + CATALOG_TIMEOUT.toNanos();
-        var request = authorized(catalogEndpoint).timeout(CATALOG_TIMEOUT).GET().build();
-        Object data = exchange(request, deadline).get("data");
-        if (!(data instanceof List<?> entries)) throw new Unavailable("网关未返回有效的模型目录");
         var ids = new LinkedHashSet<String>();
-        ids.add(defaultModel());
-        for (Object entry : entries) {
-            if (!(entry instanceof Map<?, ?> row) || !(row.get("id") instanceof String id))
+        boolean ollama = "OLLAMA".equals(protocol);
+        URI page = catalogEndpoint;
+        for (int n = 0; n < 50; n++) {
+            if (System.nanoTime() >= deadline) throw timeout();
+            var response = exchange(authorized(page).timeout(CATALOG_TIMEOUT).GET().build(), deadline);
+            if (!(response.get(ollama ? "models" : "data") instanceof List<?> entries))
                 throw new Unavailable("网关未返回有效的模型目录");
-            if (StudioAiModel.validId(id)) ids.add(id);
+            for (Object entry : entries) {
+                if (!(entry instanceof Map<?, ?> row) || !(row.get(ollama ? "name" : "id") instanceof String id))
+                    throw new Unavailable("网关未返回有效的模型目录");
+                if (StudioAiModel.validId(id) && !containsCredential(id)) ids.add(id);
+            }
+            if (!"ANTHROPIC".equals(protocol) || !Boolean.TRUE.equals(response.get("has_more")))
+                return new Catalog(defaultModel, List.copyOf(ids));
+            if (!(response.get("last_id") instanceof String cursor) || !StudioAiModel.validId(cursor))
+                throw new Unavailable("模型目录缺少分页标识");
+            URI next = URI.create(catalogEndpoint + "?after_id=" + java.net.URLEncoder.encode(cursor, StandardCharsets.UTF_8));
+            if (next.equals(page)) break;
+            page = next;
         }
-        return new Catalog(defaultModel, List.copyOf(ids));
+        throw new Unavailable("未能加载完整的模型目录，请检查网关分页");
+    }
+
+    private boolean containsCredential(String value) {
+        return !apiKey.isEmpty() && (value.equals(apiKey) || apiKey.length() >= 8 && value.contains(apiKey));
     }
 
     private HttpRequest.Builder authorized(URI target) {
-        if (apiKey.isEmpty()) throw new Unavailable("尚未配置写作模型密钥");
-        return HttpRequest.newBuilder(target).header("Authorization", "Bearer " + apiKey).header("Accept", "application/json");
+        if (missingKey) throw new Unavailable("尚未配置写作模型密钥");
+        var request = HttpRequest.newBuilder(target).header("Accept", "application/json");
+        if ("ANTHROPIC".equals(protocol)) {
+            request.header("anthropic-version", "2023-06-01");
+            if (!apiKey.isEmpty()) request.header("x-api-key", apiKey);
+        } else if (!apiKey.isEmpty()) request.header("Authorization", "Bearer " + apiKey);
+        return request;
     }
 
     @Override
@@ -262,7 +284,7 @@ public final class StudioAiModelClient implements StudioAiModel {
 
     JSONObject completion(String selectedModel, List<Object> messages, List<Map<String,Object>> available,
                           Object choice, long deadline) {
-        var payload = Map.of("model", selectedModel, "messages", messages, "tools", available, "tool_choice", choice);
+        var payload = StudioAiWire.payload(protocol, selectedModel, messages, available, choice);
         long remaining = deadline - System.nanoTime();
         if (remaining <= 0) throw timeout();
         var request = authorized(endpoint).timeout(Duration.ofNanos(remaining)).header("Content-Type", "application/json")
@@ -270,12 +292,10 @@ public final class StudioAiModelClient implements StudioAiModel {
                         com.alibaba.fastjson.serializer.SerializerFeature.DisableCircularReferenceDetect))).build();
         JSONObject response = exchange(request, deadline);
         try {
-            JSONObject choiceNode = response.getJSONArray("choices").getJSONObject(0);
-            String reason = choiceNode.getString("finish_reason");
-            if ("length".equals(reason)) throw new Unavailable("模型回复达到长度上限，请缩短输入或稿件要求后再发");
-            if (!"stop".equals(reason) && !"tool_calls".equals(reason)) throw invalidReply();
-            JSONObject message = choiceNode.getJSONObject("message");
-            if (message == null) throw invalidReply();
+            var message = StudioAiWire.message(protocol, response);
+            // Do not persist or dispatch a gateway's reflected credential, including inside tool arguments.
+            if (containsCredential(message.toJSONString()))
+                throw new Unavailable("模型回复包含连接凭据，已拦截本次回复，请检查网关配置。");
             return message;
         } catch (Unavailable expected) {
             throw expected;
@@ -285,7 +305,7 @@ public final class StudioAiModelClient implements StudioAiModel {
     }
 
     private JSONObject exchange(HttpRequest request, long deadline) {
-        var future = client.sendAsync(request, info -> new BoundedBody());
+        var future = CLIENT.sendAsync(request, info -> new BoundedBody());
         try {
             var response = future.get(Math.max(1, deadline - System.nanoTime()), TimeUnit.NANOSECONDS);
             if (response.statusCode() != 200) throw gatewayFailure(response, request.method().equals("GET"));

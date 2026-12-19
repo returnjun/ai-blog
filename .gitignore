@@ -2,6 +2,7 @@ target/
 /config/application-dev.properties
 /data/uploads/
 /data/log/
+**/data/private/
 /blog-app/data/uploads/
 /blog-app/data/log/
 !.mvn/wrapper/maven-wrapper.jar

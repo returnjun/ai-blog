@@ -5,7 +5,16 @@ import java.util.List;
 
 public final class StudioAiDTO {
     private StudioAiDTO() {}
-    public record Models(String defaultModel, List<String> models, String lastUsedModel, String effectiveModel) {}
+    public record Models(String defaultModel, List<String> models, String lastUsedModel, String effectiveModel,
+                         boolean followLast, long gatewayVersion) {}
+    public record Gateway(String endpoint, String protocol, boolean hasApiKey, String defaultModel,
+                          boolean followLast, long version) {}
+    public record GatewayChange(String endpoint, String protocol, String apiKey, boolean clearApiKey,
+                                String defaultModel, Boolean followLast, Long version) {
+        @Override public String toString() { return "GatewayChange[redacted]"; }
+    }
+    public record GatewayModels(List<String> models) {}
+    public record GatewayProbe(String model, long latencyMs) {}
     public record Send(String requestId, String content, List<Long> mediaIds, String action, String articleType,
                        String model, List<Long> attachmentIds) {}
     public record FileInfo(long id, String name, String mime, long size) {}

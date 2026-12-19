@@ -26,9 +26,10 @@ public class StudioAiService {
     public record Detail(StudioAiStore.Conversation conversation, List<StudioAiStore.Message> messages,
                          Map<Long,StudioAiAttachments.Info> files, StudioAiStore.Task latestTask,List<StudioAiStore.Task> failedTasks,
                          List<StudioEditStore.Ticket> reviews) {}
-    public record Models(String defaultModel, List<String> models, String lastUsedModel, String effectiveModel) {}
+    public record Models(String defaultModel, List<String> models, String lastUsedModel, String effectiveModel,
+                         boolean followLast, long gatewayVersion) {}
     private final StudioAiStore store;
-    private final StudioAiModel model;
+    private final StudioGatewayService gateways;
     private final ArticleManagementService articles;
     private final MediaLibraryService library;
     private final IMediaAssetRepository assets;
@@ -39,12 +40,12 @@ public class StudioAiService {
     private final StudioAgentService agent;
     private final StudioAiConversationService conversations;
 
-    public StudioAiService(StudioAiStore store, StudioAiModel model, ArticleManagementService articles,
+    public StudioAiService(StudioAiStore store, StudioGatewayService gateways, ArticleManagementService articles,
                            MediaLibraryService library, IMediaAssetRepository assets, StudioAiAttachments attachments,
                            TransactionTemplate transactions, StudioEditService edits, StudioWebSearch web, StudioAgentService agent,
                            StudioAiConversationService conversations) {
         this.store = store;
-        this.model = model;
+        this.gateways = gateways;
         this.articles = articles;
         this.library = library;
         this.assets = assets;
@@ -67,9 +68,11 @@ public class StudioAiService {
                 tasks.stream().filter(t -> "FAILED".equals(t.state())).toList(),edits.tickets(owner,id));
     }
     public Models models(long owner) {
-        var catalog = model.catalog();
+        var gateway = gateways.current(owner);
+        var catalog = gateways.connect(gateway).catalog();
         String last = store.lastUsedModel(owner);
-        return new Models(catalog.defaultModel(), catalog.models(), last, effective(catalog, last));
+        return new Models(catalog.defaultModel(), catalog.models(), last, effective(catalog, gateway.followLast() ? last : null),
+                gateway.followLast(), gateway.version());
     }
 
     private record Command(String key,String instruction,List<Long> images,List<Long> files,String action,String type,String requestedModel) {}
@@ -109,8 +112,10 @@ public class StudioAiService {
                                      String action,String type,String requestedModel) {
         var c=command(key,text,images,fileIds,action,type,requestedModel);
         Long known=id==null?store.initialId(owner,key):id;
-        String resolved=resolveModel(owner,known,key,requestedModel);
+        var gateway=gateways.current(owner);
+        String resolved=resolveModel(gateway,owner,known,key,requestedModel);
         return transactions.execute(status -> {
+            gateways.assertCurrent(owner,gateway.version());
             long conversation=id==null?store.initialConversation(owner,key):id;
             var result=store.enqueue(owner,conversation,key,c.instruction(),c.images(),c.files(),c.action(),c.type(),requestedModel,resolved);
             if("NEW".equals(result.state())) bind(owner,conversation,c);
@@ -129,16 +134,22 @@ public class StudioAiService {
         validKey(key);
         if(attempt==null || attempt<1) throw SiteException.invalid("需携带要重试的失败次数");
         var original=store.task(owner,id,key);
+        var gateway=gateways.current(owner);
         String fallback=original.model()==null && attempt==original.attempt() && "FAILED".equals(original.state())
-                ?resolveModel(owner,id,key,null):null;
-        return store.retry(owner,id,key,attempt,fallback);
+                ?resolveModel(gateway,owner,id,key,null):null;
+        return transactions.execute(status -> {
+            gateways.assertCurrent(owner,gateway.version());
+            return store.retry(owner,id,key,attempt,fallback);
+        });
     }
 
     public Detail send(long owner, long id, String key, String text, List<Long> images, List<Long> attachmentIds,
                        String action, String type,String requestedModel) {
         var c=command(key,text,images,attachmentIds,action,type,requestedModel);
-        String resolved=resolveModel(owner,id,key,requestedModel);
+        var gateway=gateways.current(owner);
+        String resolved=resolveModel(gateway,owner,id,key,requestedModel);
         var turn=transactions.execute(status -> {
+            gateways.assertCurrent(owner,gateway.version());
             var started=store.begin(owner,id,key,c.instruction(),c.images(),c.files(),c.action(),c.type(),requestedModel,resolved);
             if(!"DONE".equals(started.state())) bind(owner,id,c);
             return started;
@@ -154,17 +165,18 @@ public class StudioAiService {
         var selected=work.images(); var fileIds=work.files(); String type=work.articleType();
         boolean publish="PUBLISH".equals(work.action());
         try {
+            var gateway=gateways.current(owner);
             var history = store.recentCompleted(owner, id, 24);
             var metadata = files(owner, id);
             var fileContext = new StudioAiFileContext(owner, attachments, metadata);
             String instruction = fileContext.instruction(work.text(), fileIds);
             if ("AUTO".equals(work.action())) {
-                agent.run(work,history,context(history,metadata),instruction,
+                agent.run(gateways.agent(gateway),work,history,context(history,metadata),instruction,
                         query -> tools(owner,id,metadata,fileContext,query), images -> readImages(owner,images));
                 return;
             }
             if (!publish && !selected.isEmpty()) instruction += "\n本轮图片按顺序对应的媒体 ID：" + selected;
-            var answer = model.respond(work.model(), context(history, metadata), instruction,
+            var answer = gateways.connect(gateway).respond(work.model(), context(history, metadata), instruction,
                     readImages(owner, selected), publish, type,
                     tools(owner, id, metadata, fileContext, StudioWebSearch.requested(work.text())));
             transactions.executeWithoutResult(status -> {
@@ -192,11 +204,13 @@ public class StudioAiService {
         }
     }
 
-    private String resolveModel(long owner, Long id, String key, String requestedModel) {
+    private String resolveModel(StudioGateway gateway, long owner, Long id, String key, String requestedModel) {
         String stored = id==null?null:store.storedModel(owner, id, key);
         if (stored != null) return stored;
+        var model = gateways.connect(gateway);
         String defaultModel = model.defaultModel();
         if (requestedModel == null) {
+            if (!gateway.followLast()) return defaultModel;
             String last = store.lastUsedModel(owner);
             if (!StudioAiModel.validId(last) || last.equals(defaultModel)) return defaultModel;
             try {

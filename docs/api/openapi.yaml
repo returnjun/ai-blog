@@ -361,6 +361,116 @@ paths:
         '401': {$ref: '#/components/responses/Error401'}
         '403': {$ref: '#/components/responses/Error403'}
         '503': {description: 外部检索暂时不可用。}
+  /api/v1/admin/ai/gateway:
+    get:
+      operationId: getStudioGateway
+      tags: [AI 写作助手]
+      summary: 查看当前站主的模型设置
+      security: [{adminSession: []}]
+      responses:
+        '200':
+          description: 密钥只显示是否已配置
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  code: {type: string, enum: ['0000']}
+                  info: {type: string}
+                  data:
+                    $ref: '#/components/schemas/StudioGatewayView'
+        '401': {$ref: '#/components/responses/Error401'}
+        '403': {$ref: '#/components/responses/Error403'}
+    put:
+      operationId: saveStudioGateway
+      tags: [AI 写作助手]
+      summary: 保存模型设置，排队或生成中返回 409
+      security: [{adminSession: []}]
+      parameters: [{$ref: '#/components/parameters/WriteHeader'}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/StudioGatewayChange'}
+      responses:
+        '200':
+          description: 已保存的设置和新版本号
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  code: {type: string, enum: ['0000']}
+                  info: {type: string}
+                  data:
+                    $ref: '#/components/schemas/StudioGatewayView'
+        '401': {$ref: '#/components/responses/Error401'}
+        '403': {$ref: '#/components/responses/Error403'}
+        '400': {$ref: '#/components/responses/Error400'}
+        '409': {$ref: '#/components/responses/Error409'}
+  /api/v1/admin/ai/gateway/models:
+    post:
+      operationId: listCandidateModels
+      tags: [AI 写作助手]
+      summary: 临时连接并获取网关目录，不保存设置
+      security: [{adminSession: []}]
+      parameters: [{$ref: '#/components/parameters/WriteHeader'}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/StudioGatewayChange'}
+      responses:
+        '200':
+          description: 网关实际返回的模型 ID，不要求填写默认模型
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  code: {type: string, enum: ['0000']}
+                  info: {type: string}
+                  data:
+                    type: object
+                    properties:
+                      models: {type: array, uniqueItems: true, items: {type: string}}
+        '401': {$ref: '#/components/responses/Error401'}
+        '403': {$ref: '#/components/responses/Error403'}
+        '400': {$ref: '#/components/responses/Error400'}
+        '409': {$ref: '#/components/responses/Error409'}
+        '503': {description: 连接失败或网关响应不可用。}
+  /api/v1/admin/ai/gateway/test:
+    post:
+      operationId: testStudioGateway
+      tags: [AI 写作助手]
+      summary: 测试表单中指定的模型，不携带文章、历史消息或工具
+      security: [{adminSession: []}]
+      parameters: [{$ref: '#/components/parameters/WriteHeader'}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/StudioGatewayChange'}
+      responses:
+        '200':
+          description: 已获得非空文本回复，不保存设置
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  code: {type: string, enum: ['0000']}
+                  info: {type: string}
+                  data:
+                    type: object
+                    properties:
+                      model: {type: string}
+                      latencyMs: {type: integer, format: int64, minimum: 0}
+        '401': {$ref: '#/components/responses/Error401'}
+        '403': {$ref: '#/components/responses/Error403'}
+        '400': {$ref: '#/components/responses/Error400'}
+        '409': {$ref: '#/components/responses/Error409'}
+        '503': {description: 连接失败或网关响应不可用。}
   /api/v1/admin/ai/models:
     get:
       operationId: listStudioAiModels
@@ -381,8 +491,10 @@ paths:
                   info: {type: string}
                   data:
                     type: object
-                    required: [defaultModel, lastUsedModel, effectiveModel, models]
+                    required: [defaultModel, lastUsedModel, effectiveModel, models, followLast, gatewayVersion]
                     properties:
+                      followLast: {type: boolean, description: 关闭后固定使用默认模型，仍可逐条覆盖。}
+                      gatewayVersion: {type: integer, format: int64}
                       defaultModel: {type: string, description: 服务配置的备用模型。}
                       lastUsedModel: {type: string, nullable: true, description: 当前站主跨对话最近一条成功回复所用的已记录模型。没有记录时为 null。}
                       effectiveModel: {type: string, description: 自动模式当前选用的模型。没有成功记录或最近的模型已从目录移除时使用服务默认。}
@@ -3329,6 +3441,27 @@ components:
               data:
                 $ref: '#/components/schemas/ToolAdmin'
   schemas:
+    StudioGatewayView:
+      type: object
+      required: [endpoint, protocol, hasApiKey, defaultModel, followLast, version]
+      properties:
+        endpoint: {type: string, format: uri, description: 完整对话请求地址。}
+        protocol: {type: string, enum: [OPENAI, ANTHROPIC, OLLAMA]}
+        hasApiKey: {type: boolean}
+        defaultModel: {type: string}
+        followLast: {type: boolean}
+        version: {type: integer, format: int64, minimum: 0, description: 0 表示使用启动配置。}
+    StudioGatewayChange:
+      type: object
+      required: [endpoint, protocol, version]
+      properties:
+        endpoint: {type: string, format: uri, maxLength: 2048, description: 根地址、基址或完整对话请求地址。}
+        protocol: {type: string, enum: [OPENAI, ANTHROPIC, OLLAMA]}
+        apiKey: {type: string, writeOnly: true, maxLength: 4096, description: 留空仅可沿用同协议且同地址的密钥。}
+        clearApiKey: {type: boolean, default: false, description: 明确使用无密钥连接，保存后清除原密钥。}
+        defaultModel: {type: string, maxLength: 200, description: 测试和保存时必须提供。}
+        followLast: {type: boolean}
+        version: {type: integer, format: int64, minimum: 0}
     DecisionSuccess:
       type: object
       required: [code, info, data]

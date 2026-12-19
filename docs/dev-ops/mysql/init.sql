@@ -18,3 +18,4 @@ SOURCE /opt/personal-site/sql/14_studio_agent.sql;
 SOURCE /opt/personal-site/sql/15_studio_activity.sql;
 SOURCE /opt/personal-site/sql/16_draft_publication_time.sql;
 SOURCE /opt/personal-site/sql/17_article_schedule.sql;
+SOURCE /opt/personal-site/sql/18_studio_gateway.sql;

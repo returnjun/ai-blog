@@ -4,7 +4,7 @@
 
 ## 本地启动
 
-需要 JDK 17、Maven（推荐 3.9.x）和 MySQL。开发环境使用 `127.0.0.1:3306/personal_site`。新库依次执行[建库](docs/dev-ops/mysql/sql/00_create_personal_site.sql)、[基础七表](docs/dev-ops/mysql/sql/personal_site_v1_7_tables.sql)、[读者与评论](docs/dev-ops/mysql/sql/02_reader_discussion.sql)、[阅读统计](docs/dev-ops/mysql/sql/03_reading_metrics.sql)、[写作台 AI 会话](docs/dev-ops/mysql/sql/04_studio_ai.sql)、[对话模型记录](docs/dev-ops/mysql/sql/05_studio_ai_model.sql)、[默认开启文章评论](docs/dev-ops/mysql/sql/06_article_comments_default_open.sql)、[对话文件附件](docs/dev-ops/mysql/sql/07_studio_ai_attachments.sql)、[后台对话与发布](docs/dev-ops/mysql/sql/08_studio_ai_tasks.sql)、[做个大决定](docs/dev-ops/mysql/sql/09_decision_board.sql)、[决定配图](docs/dev-ops/mysql/sql/10_decision_photo.sql)、[首条请求防重](docs/dev-ops/mysql/sql/11_studio_ai_retired_request.sql)、[对话模型偏好](docs/dev-ops/mysql/sql/12_studio_ai_model_preference.sql)、[写作台改稿与历史版本](docs/dev-ops/mysql/sql/13_studio_article_review.sql)、[对话自动操作](docs/dev-ops/mysql/sql/14_studio_agent.sql)、[工作台创作足迹](docs/dev-ops/mysql/sql/15_studio_activity.sql)、[草稿预设发布时间](docs/dev-ops/mysql/sql/16_draft_publication_time.sql)、[定时发布](docs/dev-ops/mysql/sql/17_article_schedule.sql)。已有库按顺序补齐尚未执行的迁移，每个脚本只运行一次。升级时暂停写入。升级会一次性开启现有文章的评论，之后可在文章编辑页逐篇关闭。Docker 新数据卷按同一顺序初始化。
+需要 JDK 17、Maven（推荐 3.9.x）和 MySQL。开发环境使用 `127.0.0.1:3306/personal_site`。新库依次执行[建库](docs/dev-ops/mysql/sql/00_create_personal_site.sql)、[基础七表](docs/dev-ops/mysql/sql/personal_site_v1_7_tables.sql)、[读者与评论](docs/dev-ops/mysql/sql/02_reader_discussion.sql)、[阅读统计](docs/dev-ops/mysql/sql/03_reading_metrics.sql)、[写作台 AI 会话](docs/dev-ops/mysql/sql/04_studio_ai.sql)、[对话模型记录](docs/dev-ops/mysql/sql/05_studio_ai_model.sql)、[默认开启文章评论](docs/dev-ops/mysql/sql/06_article_comments_default_open.sql)、[对话文件附件](docs/dev-ops/mysql/sql/07_studio_ai_attachments.sql)、[后台对话与发布](docs/dev-ops/mysql/sql/08_studio_ai_tasks.sql)、[做个大决定](docs/dev-ops/mysql/sql/09_decision_board.sql)、[决定配图](docs/dev-ops/mysql/sql/10_decision_photo.sql)、[首条请求防重](docs/dev-ops/mysql/sql/11_studio_ai_retired_request.sql)、[对话模型偏好](docs/dev-ops/mysql/sql/12_studio_ai_model_preference.sql)、[写作台改稿与历史版本](docs/dev-ops/mysql/sql/13_studio_article_review.sql)、[对话自动操作](docs/dev-ops/mysql/sql/14_studio_agent.sql)、[工作台创作足迹](docs/dev-ops/mysql/sql/15_studio_activity.sql)、[草稿预设发布时间](docs/dev-ops/mysql/sql/16_draft_publication_time.sql)、[定时发布](docs/dev-ops/mysql/sql/17_article_schedule.sql)、[站主模型连接](docs/dev-ops/mysql/sql/18_studio_gateway.sql)。已有库按顺序补齐尚未执行的迁移，每个脚本只运行一次。升级时暂停写入。升级会一次性开启现有文章的评论，之后可在文章编辑页逐篇关闭。Docker 新数据卷按同一顺序初始化。
 
 本地站主建好后，可选用[2025 年下半年阅读归档](docs/dev-ops/mysql/sql/personal_site_archive_2025_h2.sql)填充首页、作品集和工具目录。脚本默认使用 `admin`，可在同一数据库连接中设置 `@archive_owner_login` 指定已有站主。重复执行会按网址标识跳过已导入的内容。
 
@@ -125,9 +125,15 @@ personal-site.reader.mail-from=your-mailbox@example.com
 
 配图在送给模型识别时会按需缩小，以减少网关等待时间。媒体库和访客文章仍使用上传的原图。自动任务先识别意图，再生成答复或调用工具。若网关或所选模型仍未完成，回到对话可以查看失败提示并决定是否重试。
 
-点击对话页顶部的模型名称即可搜索和切换网关模型。默认沿用当前站主上一次成功对话或发布所用的模型，新对话和其他浏览器都遵循这条规则。手动选的模型只用于当前待发消息；成功后才成为新的默认。只点选、发送失败或重试已完成的消息都不会改变最近使用记录。没有成功记录或最近的模型已经下架时，使用服务配置的默认模型。助手回复旁显示该轮提交给网关的模型 ID，旧记录没有模型信息时保持留空。网关目录列出的模型不一定都支持聊天、工具调用或看图。
+在「写作台 → 对话 → 模型设置」填写服务地址、协议和 API Key。支持 OpenAI 兼容 Chat Completions、Anthropic Messages 和 Ollama 原生 Chat。可以填服务根地址、带前缀的 API 基址或完整对话地址。根地址分别补全 `/v1/chat/completions`、`/v1/messages` 和 `/api/chat`。公网服务使用 HTTPS，本机和私网 IP 也可使用 HTTP。地址不接受用户信息、查询参数或锚点，网关重定向会被拒绝。
 
-后端默认使用 `http://127.0.0.1:8899/v1/chat/completions` 和 `gpt-4o`。部署时配置 `PERSONAL_SITE_AI_API_KEY`，也可以把 `personal-site.ai.api-key` 放入 Git 忽略的本地开发配置。需要变更网关或模型时，设置 `personal-site.ai.endpoint` 和 `personal-site.ai.model`。模型服务会收到本轮提示、选中的图片、对话上下文和按需读取的资料。
+「获取模型」向当前表单地址请求目录，只显示实际返回的模型 ID，支持搜索。如果服务不提供目录，可直接输入 ID。「测试连接」向所选模型发送一条要求回复 OK 的短消息，显示耗时，可能产生少量费用。测试不携带会话、文章或工具，也不保存设置。目录中的模型未必支持聊天、看图或工具调用。
+
+点击「保存设置」后当前站主的后续对话立即使用新设置。正在排队或生成时，请等本轮结束再保存。默认跟随上次成功回复的模型，模型已下架时回退到默认模型。改选默认模型会切换到固定模式，可再次勾选跟随。顶部模型选择器仍可临时指定本条消息使用的模型。重试保留原请求的模型 ID。
+
+首次保存前使用服务配置 `personal-site.ai.endpoint`、`personal-site.ai.model` 和 `personal-site.ai.api-key`（或 `PERSONAL_SITE_AI_API_KEY`），默认连接 `http://127.0.0.1:8899/v1/chat/completions`，默认模型为 `gpt-4o`。页面不返回密钥原文。同一地址和协议下留空沿用密钥，更换地址或协议需重新填写，勾选「使用无密钥连接」后保存会清除该站主的已保存密钥。正常对话可能将历史、所选图片和工具读取的资料发给新服务，请只配置可信网关。
+
+数据库迁移到 18 后，每位站主独立保存网关配置。API Key 由 AES-GCM 加密，主密钥独立保存。单机首次保存非空密钥时自动生成工作目录下的 `data/private/studio-gateway.key`，请保持工作目录一致、持久挂载并单独备份该文件。多实例应在首次保存前统一设置 `PERSONAL_SITE_AI_MASTER_KEY`（32 字节随机密钥的标准 Base64 编码）。切换启动方式时需沿用相同主密钥，丢失将无法解密已保存的 API Key。
 
 ### 前端接入
 
