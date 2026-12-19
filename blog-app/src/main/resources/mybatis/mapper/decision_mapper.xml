@@ -1,0 +1,127 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="daoha.top.infrastructure.dao.IDecisionDao">
+    <resultMap id="entry" type="daoha.top.infrastructure.dao.po.DecisionPO">
+        <id column="id" property="id"/>
+        <result column="reader_id" property="readerId"/>
+        <result column="admin_id" property="adminId"/>
+        <result column="nickname" property="nickname"/>
+        <result column="decided_on" property="decidedOn"/>
+        <result column="title" property="title"/>
+        <result column="detail" property="detail"/>
+        <result column="created_at" property="createdAt"/>
+        <result column="comment_count" property="commentCount"/>
+        <result column="image_count" property="imageCount"/>
+    </resultMap>
+    <resultMap id="message" type="daoha.top.infrastructure.dao.po.DecisionCommentPO">
+        <id column="id" property="id"/>
+        <result column="decision_id" property="decisionId"/>
+        <result column="reader_id" property="readerId"/>
+        <result column="admin_id" property="adminId"/>
+        <result column="nickname" property="nickname"/>
+        <result column="body" property="body"/>
+        <result column="created_at" property="createdAt"/>
+    </resultMap>
+    <resultMap id="day" type="daoha.top.infrastructure.dao.IDecisionDao$DayRow">
+        <constructor>
+            <arg column="decided_on" javaType="java.time.LocalDate"/>
+            <arg column="amount" javaType="_long"/>
+        </constructor>
+    </resultMap>
+    <sql id="scope">
+        d.removed_at IS NULL
+        <if test="filter.readerId != null">AND d.reader_id = #{filter.readerId}</if>
+        <if test="filter.adminId != null">AND d.admin_id = #{filter.adminId}</if>
+        <if test="filter.date != null">AND d.decided_on = #{filter.date}</if>
+    </sql>
+    <sql id="entries">
+        SELECT d.id, d.reader_id, d.admin_id, d.decided_on, d.title, d.detail, d.created_at,
+               COALESCE(r.nickname, a.nickname) AS nickname,
+               (SELECT COUNT(*) FROM decision_photo p WHERE p.decision_id=d.id) AS image_count,
+               (SELECT COUNT(*) FROM decision_comment c WHERE c.decision_id=d.id AND c.removed_at IS NULL) AS comment_count
+        FROM big_decision d
+        LEFT JOIN reader_account r ON r.id = d.reader_id
+        LEFT JOIN admin_user a ON a.id = d.admin_id
+    </sql>
+    <select id="list" resultMap="entry">
+        <include refid="entries"/> WHERE <include refid="scope"/>
+        ORDER BY d.decided_on DESC, d.id DESC LIMIT #{limit} OFFSET #{offset}
+    </select>
+    <select id="count" resultType="long">
+        SELECT COUNT(*) FROM big_decision d WHERE <include refid="scope"/>
+    </select>
+    <select id="timeline" resultMap="day">
+        SELECT d.decided_on, COUNT(*) AS amount FROM big_decision d
+        WHERE <include refid="scope"/> AND d.decided_on BETWEEN #{from} AND #{through}
+        GROUP BY d.decided_on ORDER BY d.decided_on
+    </select>
+    <select id="lockActive" resultType="long">
+        <choose>
+            <when test="readerId != null">
+                SELECT id FROM reader_account WHERE id = #{readerId} AND status = 'ACTIVE' FOR UPDATE
+            </when>
+            <otherwise>
+                SELECT id FROM admin_user WHERE id = #{adminId} AND status = 'ENABLED' FOR UPDATE
+            </otherwise>
+        </choose>
+    </select>
+    <select id="recentWrites" resultType="long">
+        SELECT (SELECT COUNT(*) FROM big_decision WHERE reader_id = #{readerId}
+                  AND created_at > UTC_TIMESTAMP(6) - INTERVAL 1 MINUTE)
+             + (SELECT COUNT(*) FROM decision_comment WHERE reader_id = #{readerId}
+                  AND created_at > UTC_TIMESTAMP(6) - INTERVAL 1 MINUTE)
+    </select>
+    <insert id="insert" useGeneratedKeys="true" keyProperty="id">
+        INSERT INTO big_decision (reader_id,admin_id,decided_on,title,detail)
+        VALUES (#{readerId},#{adminId},#{decidedOn},#{title},#{detail})
+    </insert>
+    <select id="find" resultMap="entry">
+        <include refid="entries"/> WHERE d.id = #{id} AND d.removed_at IS NULL
+    </select>
+    <select id="visibleAuthor" resultMap="entry">
+        SELECT id, reader_id, admin_id FROM big_decision WHERE id = #{id} AND removed_at IS NULL
+        <if test="lock">FOR UPDATE</if>
+    </select>
+    <update id="remove">
+        UPDATE big_decision SET removed_at = UTC_TIMESTAMP(6) WHERE id = #{id} AND removed_at IS NULL
+    </update>
+    <insert id="insertPhoto">
+        INSERT INTO decision_photo (decision_id,position_no,storage_provider,bucket,object_key,mime_type,byte_size)
+        VALUES (#{decisionId},#{positionNo},#{storageProvider},#{bucket},#{objectKey},#{mimeType},#{byteSize})
+    </insert>
+    <select id="visiblePhoto" resultType="daoha.top.infrastructure.dao.po.DecisionPhotoPO" useCache="false">
+        SELECT p.storage_provider AS storageProvider, p.bucket, p.object_key AS objectKey,
+               p.mime_type AS mimeType, p.byte_size AS byteSize
+        FROM decision_photo p JOIN big_decision d ON d.id=p.decision_id
+        WHERE p.decision_id=#{id} AND p.position_no=#{position} AND d.removed_at IS NULL
+    </select>
+    <sql id="messages">
+        SELECT c.id, c.decision_id, c.reader_id, c.admin_id, c.body, c.created_at,
+               COALESCE(r.nickname, a.nickname) AS nickname
+        FROM decision_comment c
+        LEFT JOIN reader_account r ON r.id = c.reader_id
+        LEFT JOIN admin_user a ON a.id = c.admin_id
+    </sql>
+    <select id="comments" resultMap="message">
+        <include refid="messages"/> WHERE c.decision_id = #{id} AND c.removed_at IS NULL
+        ORDER BY c.id DESC LIMIT #{limit} OFFSET #{offset}
+    </select>
+    <select id="commentCount" resultType="long">
+        SELECT COUNT(*) FROM decision_comment WHERE decision_id = #{id} AND removed_at IS NULL
+    </select>
+    <insert id="insertComment" useGeneratedKeys="true" keyProperty="id">
+        INSERT INTO decision_comment (decision_id,reader_id,admin_id,body)
+        VALUES (#{decisionId},#{readerId},#{adminId},#{body})
+    </insert>
+    <select id="findComment" resultMap="message">
+        <include refid="messages"/> WHERE c.id = #{id} AND c.removed_at IS NULL
+    </select>
+    <select id="lockCommentAuthor" resultMap="message">
+        SELECT id, reader_id, admin_id FROM decision_comment
+        WHERE decision_id = #{id} AND id = #{commentId} AND removed_at IS NULL FOR UPDATE
+    </select>
+    <update id="removeComment">
+        UPDATE decision_comment SET removed_at = UTC_TIMESTAMP(6)
+        WHERE decision_id = #{id} AND id = #{commentId} AND removed_at IS NULL
+    </update>
+</mapper>
