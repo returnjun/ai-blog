@@ -8,7 +8,7 @@ import daoha.top.types.enums.ResponseCode;
 import org.springframework.web.bind.annotation.*;
 
 @RestController
-@RequestMapping("/api/v1/admin/activity")
+@RequestMapping("/api/v1")
 public class StudioActivityController implements IStudioActivityService {
     private final AdminSession session;
     private final StudioActivityService activity;
@@ -18,7 +18,15 @@ public class StudioActivityController implements IStudioActivityService {
         this.activity = activity;
     }
 
-    @Override @GetMapping
+    @Override @GetMapping("/activity")
+    public Response<StudioActivityDTO.PublicMonth> publicActivity() {
+        var month = activity.publicMonth();
+        var days = month.days().stream().map(d -> new StudioActivityDTO.Count(d.date(), d.count())).toList();
+        var dto = new StudioActivityDTO.PublicMonth(month.startDate(), month.endDate(), month.total(), month.activeDays(), days);
+        return new Response<>(ResponseCode.SUCCESS.getCode(), ResponseCode.SUCCESS.getInfo(), dto);
+    }
+
+    @Override @GetMapping("/admin/activity")
     public Response<StudioActivityDTO> activity(@RequestParam(name = "year", required = false) Integer year) {
         var calendar = activity.calendar(session.currentId(), year);
         var days = calendar.days().stream().map(day -> new StudioActivityDTO.Day(day.date(), day.count(),

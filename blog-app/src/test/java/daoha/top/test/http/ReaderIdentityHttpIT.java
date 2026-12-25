@@ -1,6 +1,8 @@
 package daoha.top.test.http;
 
 import com.fasterxml.jackson.databind.JsonNode;
+import daoha.top.domain.letter.adapter.repository.IFutureLetterRepository;
+import daoha.top.domain.letter.service.FutureLetterDelivery;
 import daoha.top.infrastructure.dao.IAdminUserDao;
 import jakarta.mail.Session;
 import jakarta.mail.internet.MimeMessage;
@@ -28,7 +30,8 @@ import java.util.regex.Pattern;
 import static org.junit.jupiter.api.Assertions.*;
 
 /** 用独立 SMTP 收件箱、MySQL、HTTP 和两种真实 Cookie 验证注册与凭据生命周期。 */
-@SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
+@SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT,
+        properties = "blog.future-letters.enabled=false")
 @EnabledIfEnvironmentVariable(named = "BLOG_TEST_INBOX_PYTHON", matches = ".+")
 class ReaderIdentityHttpIT {
     private static final String ROOT = "/api/v1/reader";
@@ -38,6 +41,8 @@ class ReaderIdentityHttpIT {
     @Autowired private TestRestTemplate http;
     @Autowired private JdbcTemplate db;
     @Autowired private IAdminUserDao admins;
+    @Autowired private FutureLetterDelivery delivery;
+    @Autowired private IFutureLetterRepository letters;
 
     @DynamicPropertySource
     static synchronized void mailSettings(DynamicPropertyRegistry properties) throws Exception {
@@ -107,7 +112,14 @@ class ReaderIdentityHttpIT {
                     .path("data").path("email").asText());
             expect("/api/v1/admin/session", HttpMethod.GET, null, both, HttpStatus.OK);
 
+            both.set("X-Blog-Expected-Author", "READER:" + (readerId + 1));
+            var staleLogout = expect(ROOT + "/session", HttpMethod.DELETE, null, both, HttpStatus.CONFLICT);
+            assertNull(staleLogout.getHeaders().getFirst(HttpHeaders.SET_COOKIE));
+            assertEquals(readerId, expect(ROOT + "/session", HttpMethod.GET, null, both, HttpStatus.OK)
+                    .getBody().at("/data/id").asLong());
+            both.set("X-Blog-Expected-Author", "READER:" + readerId);
             expect(ROOT + "/session", HttpMethod.DELETE, null, both, HttpStatus.OK);
+            both.remove("X-Blog-Expected-Author");
             expect(ROOT + "/session", HttpMethod.GET, null, both, HttpStatus.UNAUTHORIZED);
             expect("/api/v1/admin/session", HttpMethod.GET, null, both, HttpStatus.OK);
             String cookie2 = login(email, firstPassword, both);
@@ -201,6 +213,50 @@ class ReaderIdentityHttpIT {
         var limited = send("/password/forgot", Map.of("email", email.toUpperCase(java.util.Locale.ROOT)),
                 headers, HttpStatus.TOO_MANY_REQUESTS);
         assertEquals("0429", limited.getBody().path("code").asText());
+    }
+
+    @Test
+    @org.springframework.transaction.annotation.Transactional
+    void futureMailRecoversExpiredClaimAndDeliversToActiveOwnerOnly() throws Exception {
+        // 未提交的到期记录只对当前测试可见，结束后整体回滚。邮件由回环 SMTP 真实接收。
+        assertEquals(0L, db.queryForObject("SELECT COUNT(*) FROM future_letter WHERE available_at<=UTC_TIMESTAMP(6)", Long.class));
+        String email = "letter-" + UUID.randomUUID() + "@example.test";
+        db.update("INSERT INTO reader_account(email,nickname,status) VALUES(?,'收信人','ACTIVE')", email);
+        long reader = db.queryForObject("SELECT id FROM reader_account WHERE email=?", Long.class, email);
+        db.update("""
+                INSERT INTO future_letter(reader_id, request_id, subject, body, deliver_at, available_at)
+                VALUES(?,?,'给以后的我','还记得第一次写信吗？',UTC_TIMESTAMP(6)-INTERVAL 1 MINUTE,UTC_TIMESTAMP(6))
+                """, reader, UUID.randomUUID().toString());
+        var old = letters.claimNext().orElseThrow();
+        assertTrue(letters.claimNext().isEmpty());
+        db.update("UPDATE future_letter SET available_at=UTC_TIMESTAMP(6)-INTERVAL 1 SECOND WHERE id=?", old.id());
+        assertTrue(delivery.deliverNext());
+        assertFalse(letters.finish(old, false, 60));
+        assertEquals("SENT", db.queryForObject("SELECT status FROM future_letter WHERE id=?", String.class, old.id()));
+        assertFalse(delivery.deliverNext());
+        db.update("UPDATE reader_account SET status='DISABLED' WHERE id=?", reader);
+        db.update("""
+                INSERT INTO future_letter(reader_id, request_id, subject, body, deliver_at, available_at)
+                VALUES(?,?,'停用期间','不可寄出',UTC_TIMESTAMP(6)-INTERVAL 1 MINUTE,UTC_TIMESTAMP(6))
+                """, reader, UUID.randomUUID().toString());
+        assertTrue(delivery.deliverNext());
+        assertEquals(1L, db.queryForObject("SELECT COUNT(*) FROM future_letter WHERE reader_id=? AND status='FAILED'",
+                Long.class, reader));
+        int received = 0;
+        try (var files = Files.list(inbox.resolve("maildir/new"))) {
+            for (Path path : files.toList()) {
+                try (InputStream input = Files.newInputStream(path)) {
+                    var mail = new MimeMessage(Session.getInstance(new Properties()), input);
+                    if (!email.equals(mail.getHeader("To", ""))) continue;
+                    assertEquals(1, mail.getAllRecipients().length);
+                    assertTrue(mail.getSubject().contains("给以后的我"));
+                    assertTrue(mail.isMimeType("text/plain"));
+                    assertTrue(((String) mail.getContent()).contains("还记得第一次写信吗？"));
+                    received++;
+                }
+            }
+        }
+        assertEquals(1, received);
     }
 
     private void cleanup(String email) {

@@ -2,7 +2,6 @@ package daoha.top.test.dao;
 
 import daoha.top.infrastructure.dao.IAdminUserDao;
 import daoha.top.infrastructure.dao.IArticleDao;
-import daoha.top.infrastructure.dao.ICategoryDao;
 import daoha.top.infrastructure.dao.IMediaAssetDao;
 import daoha.top.infrastructure.dao.IProjectDao;
 import daoha.top.infrastructure.dao.ISiteSettingDao;
@@ -20,7 +19,7 @@ import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.*;
 
-/** 通过应用实际加载的映射检查七个 DAO，并在当前配置的库中只读查询站点设置。 */
+/** 通过应用实际加载的映射检查基础 DAO，并在当前配置的库中只读查询站点设置。 */
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.NONE)
 class PersonalSiteMapperIT {
 
@@ -33,7 +32,7 @@ class PersonalSiteMapperIT {
     @Transactional(readOnly = true)
     void allInterfacesAreBoundAndSettingsCanBeRead() {
         Configuration mybatis = factory.getConfiguration();
-        for (Class<?> dao : List.of(IAdminUserDao.class, IArticleDao.class, ICategoryDao.class,
+        for (Class<?> dao : List.of(IAdminUserDao.class, IArticleDao.class,
                 IMediaAssetDao.class, IProjectDao.class, ISiteSettingDao.class, IToolCatalogDao.class)) {
             assertTrue(mybatis.hasMapper(dao), dao.getName());
             assertNotNull(context.getBean(dao));

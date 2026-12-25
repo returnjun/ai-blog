@@ -68,7 +68,7 @@ class StudioAiDeletionHttpIT {
                 transactions.executeWithoutResult(tx -> {
                     store.finish(owner, id, key, work.lease(), "已发布", slug);
                     var draft = articles.create(owner, new ArticleContent(slug, "TECH", "保留文章", null, "正文",
-                            null, null, List.of(), "PUBLIC", null, null));
+                            null, List.of(), "PUBLIC", null, null));
                     articles.transition(owner, draft.id(), draft.version(), PublicationAction.PUBLISH);
                 });
                 assertEquals(2, count("studio_ai_message WHERE conversation_id=?", id));

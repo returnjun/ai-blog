@@ -13,35 +13,15 @@ START TRANSACTION;
 INSERT INTO archive_2025_owner (owner_id)
 VALUES ((SELECT id FROM admin_user WHERE username = @archive_owner_login AND status = 'ENABLED' FOR UPDATE));
 
-INSERT INTO category (name, slug, sort_order)
-SELECT src.name, src.slug, src.sort_order
-FROM (
-    SELECT '程序札记' AS name,
-           'engineering-notes' AS slug,
-           10 AS sort_order
-    UNION ALL
-    SELECT '纸上阅读',
-           'paper-and-reading',
-           20
-    UNION ALL
-    SELECT '日常观察',
-           'everyday-observations',
-           30
-) AS src
-LEFT JOIN category AS existing ON existing.slug = src.slug
-WHERE existing.id IS NULL;
-SET @added_categories = ROW_COUNT();
-
 -- 八篇归档文章及三个独立页。独立页分别供“关于我”和两个工具入口读取。
-INSERT INTO article (owner_id, slug, article_type, category_id, title, summary, body_markdown,
+INSERT INTO article (owner_id, slug, article_type, title, summary, body_markdown,
                      tags, visibility, status, content_date, published_at)
-SELECT author.owner_id, src.slug, src.article_type, c.id, src.title, src.summary,
+SELECT author.owner_id, src.slug, src.article_type, src.title, src.summary,
        src.body_markdown, src.tags, 'PUBLIC', 'PUBLISHED', DATE(src.local_publication),
        CONVERT_TZ(src.local_publication, '+08:00', '+00:00')
 FROM (
     SELECT 'when-publish-times-tie' AS slug,
            'TECH' AS article_type,
-           'engineering-notes' AS category_slug,
            '同一分钟的两篇文章，该让谁排在前面' AS title,
            '拿四张纸片排一次序，就能看出文章目录为什么需要第二个排序条件。' AS summary,
            '假设一页只放两篇文章。把四张纸片写上发布时间，一张是九点零一分，两张是九点整，还有一张是八点半。排第一和排最后都好办，麻烦在中间。只按时间排序，那两张九点整的纸片谁先出现，都符合要求。数据库也只能保证你明确写下的顺序。
@@ -58,7 +38,6 @@ ORDER BY published_at DESC, id DESC
     UNION ALL
     SELECT 'margin-reading-marks',
            'LIFE',
-           'paper-and-reading',
            '书页边上，三种记号就够了',
            '一笔短线、一个问号、一支往回指的小箭头，各管一件下次翻书时还用得上的事。',
            '铅笔跟着眼睛走得太快，一页书读到底，每一段旁边都画了线。过几天再翻，整页像围了一圈栏杆，真正想找的那句话反倒看不见了。
@@ -71,7 +50,6 @@ ORDER BY published_at DESC, id DESC
     UNION ALL
     SELECT 'when-the-rain-stops',
            'DIARY',
-           'everyday-observations',
            '雨停以后，还能听见几场雨',
            '屋檐、树叶和路上的车轮，各自多留了一小会儿雨声。',
            '雨什么时候算停？只听窗外，并不容易说准。最先消失的是那一大片匀匀的响声，像有人渐渐松开手指。隔一小会儿，近处忽然又落下三四滴，声音比刚才整场雨还清楚。
@@ -84,7 +62,6 @@ ORDER BY published_at DESC, id DESC
     UNION ALL
     SELECT 'dates-and-instants',
            'TECH',
-           'engineering-notes',
            '九月一日该存成哪一种时间',
            '日记日期和发布时间常常并排出现在表单里，却需要两种不同的时间类型。',
            '写下「九月一日」时，先想想读者换个时区，它还应不应该是九月一日。日记封面上的日期应该原样保留。Java 的 `LocalDate` 正合适，表单里一串 `2025-09-01` 就能说清楚，不必替它补上午夜零点。
@@ -97,7 +74,6 @@ ORDER BY published_at DESC, id DESC
     UNION ALL
     SELECT 'a-bookmark-with-a-question',
            'LIFE',
-           'paper-and-reading',
            '在书里留一张能接着读的纸条',
            '给中途合上的书留一句具体的问题，下次翻开，能少花一点时间找回上次读到哪儿。',
            '书签能记住页码，却记不住读到这里时脑子里装着什么。一本书搁上十来天，再翻到折好的那一页，往往每个字都认得，前后两段却接不上。可以试试在书签背面添一句话。
@@ -110,7 +86,6 @@ ORDER BY published_at DESC, id DESC
     UNION ALL
     SELECT 'keep-a-readable-slug',
            'TECH',
-           'engineering-notes',
            '改标题时，把旧书签留住',
            '一篇文章会改好几次标题。先给它选一段耐用的网址，后来收藏它的人就少一次扑空。',
            '草稿的标题叫「时间」，改着改着成了「九月一日该存成哪一种时间」。标题总算把问题讲清楚了。假如编辑器在每次修改时都跟着重算网址，上周发给朋友的链接却会突然打不开。
@@ -123,7 +98,6 @@ ORDER BY published_at DESC, id DESC
     UNION ALL
     SELECT 'a-number-in-the-recipe',
            'LIFE',
-           'everyday-observations',
            '菜谱上，留下哪个数字',
            '煎一张葱油饼，锅边那一勺水，比抄下一个精确到秒的时间更值得记住。',
            '假设要给下次做葱油饼的自己留张便条，纸只够记一个数字。面团醒了几分钟、锅烧了几成热、翻面等了多少秒，似乎都该留下。可换一口厚底锅，火还是那一档，秒针走到同一格，饼底的颜色已经不同了。
@@ -136,7 +110,6 @@ ORDER BY published_at DESC, id DESC
     UNION ALL
     SELECT 'half-an-hour-before-dark',
            'DIARY',
-           'everyday-observations',
            '冬至，给天黑以前留半小时',
            '一张冬日下午的待办纸上，也可以给窗边那点光留个位置。',
            '冬至这天，想给下午留半小时空白。摊开的纸上可以先写几件很小的事，洗杯子，叠好桌角的围巾，读完夹着书签的那三页。写到最后才觉得，连一段空白也填满，实在有点好笑。最后一行还是留给铅笔淡淡的印子吧。
@@ -149,7 +122,6 @@ ORDER BY published_at DESC, id DESC
     UNION ALL
     SELECT 'about',
            'PAGE',
-           NULL,
            '关于这里',
            '代码、书页，以及一天里值得留住的小事。',
            '这间小站里有两张桌子。一张放键盘，记下那些要亲手试过才能弄明白的问题；另一张放书和纸，留给没必要马上得出结论的事。
@@ -166,7 +138,6 @@ ORDER BY published_at DESC, id DESC
     UNION ALL
     SELECT 'markdown-pocket-guide',
            'PAGE',
-           NULL,
            'Markdown 口袋速查',
            '四种常用写法和一段可以直接复制的起稿模板。',
            '## 从一段能直接用的稿子开始
@@ -198,7 +169,6 @@ ORDER BY published_at DESC, id DESC
     UNION ALL
     SELECT 'reading-note-card',
            'PAGE',
-           NULL,
            '一页书摘记录卡',
            '把页码、原句、自己的想法和下一次要追的问题放在一起。',
            '## 复制这张卡
@@ -223,7 +193,6 @@ ORDER BY published_at DESC, id DESC
            '2025-10-26 15:25:00'
 ) AS src
 CROSS JOIN archive_2025_owner AS author
-LEFT JOIN category AS c ON c.slug = src.category_slug
 LEFT JOIN article AS existing ON existing.slug = src.slug AND existing.owner_id = author.owner_id
 WHERE existing.id IS NULL;
 SET @added_articles = ROW_COUNT();
@@ -289,5 +258,5 @@ SET @added_tools = ROW_COUNT();
 
 COMMIT;
 DROP TEMPORARY TABLE archive_2025_owner;
-SELECT @added_categories AS added_categories, @added_articles AS added_articles_and_pages,
+SELECT @added_articles AS added_articles_and_pages,
        @added_projects AS added_projects, @added_tools AS added_tools;

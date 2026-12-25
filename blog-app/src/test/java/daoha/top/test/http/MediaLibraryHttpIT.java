@@ -25,6 +25,8 @@ import java.io.ByteArrayOutputStream;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.time.Instant;
+import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
@@ -190,9 +192,7 @@ class MediaLibraryHttpIT {
         }
     }
 
-    @Test
-    void playlistRespectsOwnershipVisibilityVersionAndByteRanges() throws Exception {
-        String playlist = "/api/v1/admin/music";
+    private byte[] tone() throws Exception {
         var wave = new ByteArrayOutputStream();
         byte[] samples = new byte[8000];
         for (int i = 0; i < samples.length; i++) samples[i] = (byte) (127 * Math.sin(2 * Math.PI * 440 * i / 8000));
@@ -200,10 +200,57 @@ class MediaLibraryHttpIT {
                 new AudioFormat(8000, 8, 1, true, false), samples.length)) {
             AudioSystem.write(audio, AudioFileFormat.Type.WAVE, wave);
         }
+        return wave.toByteArray();
+    }
+
+    @Test
+    void playlistPrivacyRevokesScheduledAudioDisclosureOnlyWhenThePlaylistSaveCommits() throws Exception {
+        String playlist = "/api/v1/admin/music";
+        String articles = "/api/v1/admin/articles";
+        try (var owner = AdminHttpFixture.create(admins, http)) {
+            try {
+                long id = upload(owner, playlist + "/upload", "试音.wav", MediaType.APPLICATION_OCTET_STREAM,
+                        tone()).required("id").asLong();
+                var schedule = Map.of("slug", "audio-" + UUID.randomUUID(), "articleType", "TECH",
+                        "title", "预约试音", "bodyMarkdown", "[试听](/media/" + id + ")", "visibility", "PUBLIC",
+                        "publicationTime", Instant.now().plusSeconds(3600).truncatedTo(ChronoUnit.SECONDS).toString(),
+                        "publicMedia", List.of(id));
+                var draft = ok(action(owner, HttpMethod.POST, articles + "/schedule", schedule));
+                String article = articles + "/" + draft.required("id").asLong();
+                var songs = List.of(Map.of("mediaId", id, "title", "试音", "artist", "邮局"));
+                var makePrivate = Map.of(Long.toString(id), "PRIVATE");
+                ok(action(owner, HttpMethod.PUT, playlist, Map.of("version", 0, "tracks", songs,
+                        "visibilityChanges", Map.of(Long.toString(id), "PUBLIC"))));
+                // 过期版本无法提交，音频权限和原定时授权也必须一起回滚。
+                assertEquals(409, action(owner, HttpMethod.PUT, playlist, Map.of("version", 0, "tracks", songs,
+                        "visibilityChanges", makePrivate)).getStatusCode().value());
+                assertEquals(200, read(id, null).getStatusCode().value());
+                assertFalse(ok(action(owner, HttpMethod.GET, article, null)).required("scheduleFailed").asBoolean());
+
+                ok(action(owner, HttpMethod.PUT, playlist, Map.of("version", 1, "tracks", songs,
+                        "visibilityChanges", makePrivate)));
+                assertEquals(404, read(id, null).getStatusCode().value());
+                var failed = ok(action(owner, HttpMethod.GET, article, null));
+                assertTrue(failed.required("scheduleFailed").asBoolean());
+                assertEquals(draft.required("version").asInt() + 1, failed.required("version").asInt());
+                assertEquals(1, jdbc.queryForObject("SELECT COUNT(*) FROM article WHERE owner_id=? "
+                        + "AND schedule_failed AND scheduled_media IS NULL AND status='DRAFT'", Integer.class, owner.id()));
+            } finally {
+                jdbc.update("DELETE FROM site_setting WHERE setting_key=?", "music.playlist." + owner.id());
+                jdbc.update("DELETE FROM article WHERE owner_id=?", owner.id());
+                jdbc.update("DELETE FROM media_asset WHERE owner_id=?", owner.id());
+            }
+        }
+    }
+
+    @Test
+    void playlistRespectsOwnershipVisibilityVersionAndByteRanges() throws Exception {
+        String playlist = "/api/v1/admin/music";
+        byte[] wave = tone();
         try (var owner = AdminHttpFixture.create(admins, http); var other = AdminHttpFixture.create(admins, http)) {
             try {
                 long id = upload(owner, playlist + "/upload", "试音.wav", MediaType.APPLICATION_OCTET_STREAM,
-                        wave.toByteArray()).path("id").asLong();
+                        wave).path("id").asLong();
                 assertEquals(404, read(id, null).getStatusCode().value());
                 var songs = List.of(Map.of("mediaId", id, "title", "试音", "artist", "邮局"));
                 var request = Map.of("version", 0, "tracks", songs, "visibilityChanges", Map.of(Long.toString(id), "PUBLIC"));
@@ -217,8 +264,8 @@ class MediaLibraryHttpIT {
                 range.setRange(List.of(HttpRange.createByteRange(128, 800)));
                 var part = http.exchange("/media/" + id, HttpMethod.GET, new HttpEntity<Void>(range), byte[].class);
                 assertEquals(206, part.getStatusCode().value());
-                assertEquals("bytes 128-800/" + wave.size(), part.getHeaders().getFirst(HttpHeaders.CONTENT_RANGE));
-                assertArrayEquals(Arrays.copyOfRange(wave.toByteArray(), 128, 801), part.getBody());
+                assertEquals("bytes 128-800/" + wave.length, part.getHeaders().getFirst(HttpHeaders.CONTENT_RANGE));
+                assertArrayEquals(Arrays.copyOfRange(wave, 128, 801), part.getBody());
                 assertEquals(409, action(owner, HttpMethod.DELETE, ADMIN + "/" + id, null).getStatusCode().value());
                 ok(action(owner, HttpMethod.PUT, ADMIN + "/" + id + "/visibility", Map.of("visibility", "PRIVATE")));
                 assertEquals(409, action(owner, HttpMethod.PUT, playlist, request).getStatusCode().value());

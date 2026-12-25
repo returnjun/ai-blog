@@ -3,6 +3,7 @@ package daoha.top.domain.media.service;
 import daoha.top.domain.activity.service.StudioActivityService;
 import daoha.top.domain.media.adapter.repository.IMediaAssetRepository;
 import daoha.top.domain.media.adapter.repository.IMusicPlaylistRepository;
+import daoha.top.domain.media.model.entity.MediaAsset;
 import daoha.top.domain.media.model.entity.MusicPlaylist;
 import daoha.top.domain.media.model.entity.MusicPlaylist.Track;
 import daoha.top.domain.media.service.factory.FileStoreFactory;
@@ -10,6 +11,7 @@ import daoha.top.types.exception.SiteException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.TreeSet;
@@ -18,13 +20,15 @@ import java.util.TreeSet;
 public class MusicPlaylistService {
     private final IMusicPlaylistRepository playlists;
     private final IMediaAssetRepository assets;
+    private final MediaLibraryService library;
     private final FileStoreFactory stores;
     private final StudioActivityService activity;
 
-    public MusicPlaylistService(IMusicPlaylistRepository playlists, IMediaAssetRepository assets, FileStoreFactory stores,
-                                StudioActivityService activity) {
+    public MusicPlaylistService(IMusicPlaylistRepository playlists, IMediaAssetRepository assets, MediaLibraryService library,
+                                FileStoreFactory stores, StudioActivityService activity) {
         this.playlists = playlists;
         this.assets = assets;
+        this.library = library;
         this.stores = stores;
         this.activity = activity;
     }
@@ -51,19 +55,16 @@ public class MusicPlaylistService {
         var changes = visibilityChanges == null ? Map.<Long, String>of() : visibilityChanges;
         if (!ids.containsAll(changes.keySet())) throw SiteException.invalid("只能调整歌单里音频的可见性");
         var normalized = tracks.stream().map(Track::normalized).toList();
-        // Lock in media ID order, independent of playback order. Only apply explicit visibility edits.
+        // 与定时发布保持相同锁顺序。先按 ID 锁定所有媒体，再处理显式权限修改和关联文章。
+        var edited = new ArrayList<MediaAsset>();
         for (long id : ids) {
             var asset = assets.lock(owner, id);
             if (asset == null || !asset.ready() || !asset.mime().startsWith("audio/"))
                 throw SiteException.invalid("请选用媒体库里可用的音频");
             if (!stores.isEnabled(asset.location().provider())) throw SiteException.invalid("此音频的存储方式尚未启用");
-            if (changes.containsKey(id)) {
-                String access = changes.get(id);
-                if (!"PUBLIC".equals(access) && !"PRIVATE".equals(access)) throw SiteException.invalid("访问范围无效");
-                if (!asset.visibility().equals(access) && !assets.visibility(owner, id, access))
-                    throw SiteException.conflict("音频状态已改变，请重新读取歌单");
-            }
+            if (changes.containsKey(id)) edited.add(asset);
         }
+        for (var asset : edited) library.applyVisibility(asset, changes.get(asset.id()));
         playlists.save(owner, new MusicPlaylist(version + 1, normalized));
         activity.record(owner, "MUSIC_SAVE", null);
         return editor(owner);

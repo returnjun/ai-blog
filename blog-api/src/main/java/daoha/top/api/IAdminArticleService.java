@@ -8,6 +8,7 @@ public interface IAdminArticleService {
     Response<PageDTO<ManagedArticleDTO>> list(boolean inTrash, String shelf, String type, String visibility,
                                              String titleQuery, int page, int size);
     Response<ManagedArticleDTO> detail(long id);
+    Response<ManagedArticleDTO> about();
     Response<ManagedArticleDTO> create(ArticleWriteDTO input);
     Response<ManagedArticleDTO> save(long id, ArticleWriteDTO input);
     Response<ManagedArticleDTO> autosave(long id, ArticleWriteDTO input);

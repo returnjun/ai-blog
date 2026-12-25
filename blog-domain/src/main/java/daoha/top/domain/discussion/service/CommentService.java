@@ -4,14 +4,14 @@ import daoha.top.domain.activity.service.StudioActivityService;
 import daoha.top.domain.discussion.adapter.port.IDiscussionArticlePort;
 import daoha.top.domain.discussion.adapter.repository.ICommentRepository;
 import daoha.top.domain.discussion.model.entity.ArticleComment;
-import daoha.top.domain.discussion.model.entity.CommentStatus;
 import daoha.top.types.exception.SiteException;
 import daoha.top.types.model.PageResult;
+import java.util.List;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Isolation;
 import org.springframework.transaction.annotation.Transactional;
 
-/** 协调文章公开规则、读者留言和站主审核，直接访问评论链接也要重新判断文章可见性。 */
+/** 协调文章公开规则、读者留言和站主管理，直接访问评论链接也要重新判断文章可见性。 */
 @Service
 public class CommentService {
     public record ThreadPage(boolean open, PageResult<ArticleComment> comments) {}
@@ -30,6 +30,7 @@ public class CommentService {
     public ThreadPage list(String slug, Long readerId, int page, int size) {
         long start = offset(page, size);
         var article = articles.findPublic(slug).orElseThrow(this::missingArticle);
+        if (!article.supportsComments()) return new ThreadPage(false, new PageResult<>(List.of(), 0));
         var result = readerId == null ? comments.publicPage(article.id(), start, size)
                 : comments.readerPage(article.id(), readerId, start, size);
         return new ThreadPage(article.open(), result);
@@ -42,7 +43,7 @@ public class CommentService {
                 || text.codePoints().anyMatch(c -> Character.isISOControl(c) && c != '\n' && c != '\t')) {
             throw SiteException.invalid("请输入 1 至 2000 字的纯文本评论");
         }
-        // 先按读者串行化额度判定；已撤回的记录仍占本分钟配额。
+        // 按读者串行化额度判定，已撤回或删除的记录仍占本分钟配额。
         if (!comments.lockActiveReader(readerId)) throw SiteException.conflict("读者账号已停用");
         var article = articles.lockPublic(slug).orElseThrow(this::missingArticle);
         if (!article.open()) throw SiteException.conflict("本文已关闭新评论");
@@ -52,26 +53,18 @@ public class CommentService {
 
     @Transactional
     public void withdraw(long readerId, long id) {
-        if (!comments.withdraw(readerId, id)) throw SiteException.notFound("评论不存在或已撤回");
+        if (!comments.withdraw(readerId, id)) throw SiteException.notFound("评论不存在或已移除");
     }
 
     @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
-    public PageResult<ArticleComment> moderationQueue(long ownerId, String status, int page, int size) {
-        return comments.moderatorPage(ownerId, CommentStatus.parse(status), offset(page, size), size);
+    public PageResult<ArticleComment> ownerPage(long ownerId, int page, int size) {
+        return comments.ownerPage(ownerId, offset(page, size), size);
     }
 
     @Transactional
-    public void moderate(long ownerId, long id, String status) {
-        var target = CommentStatus.parse(status);
-        if (target != CommentStatus.APPROVED && target != CommentStatus.REJECTED && target != CommentStatus.HIDDEN) {
-            throw SiteException.invalid("审核操作只支持通过、驳回或隐藏");
-        }
-        var current = comments.lockForModeration(ownerId, id).orElseThrow(() -> SiteException.notFound("评论不存在"));
-        if (current == target) return;
-        if (!current.permitsModerationTo(target) || !comments.setStatus(id, current, target)) {
-            throw SiteException.conflict("评论状态已变化，请刷新后重试");
-        }
-        activity.record(ownerId, "COMMENT_MODERATE", id);
+    public void deleteByOwner(long ownerId, long id) {
+        if (!comments.deleteByOwner(ownerId, id)) throw SiteException.notFound("评论不存在或已移除");
+        activity.record(ownerId, "COMMENT_DELETE", id);
     }
 
     public boolean settings(long ownerId, long articleId) {
@@ -81,6 +74,11 @@ public class CommentService {
     @Transactional
     public boolean configure(long ownerId, long articleId, Boolean open) {
         if (open == null) throw SiteException.invalid("请指定是否开放新评论");
+        var article = articles.findOwned(ownerId, articleId).orElseThrow(this::missingArticle);
+        if (!article.supportsComments()) {
+            if (open) throw SiteException.conflict("此页面不支持评论");
+            return false;
+        }
         if (articles.setOpen(ownerId, articleId, open)) {
             activity.record(ownerId, "COMMENT_CONFIG", articleId);
         }

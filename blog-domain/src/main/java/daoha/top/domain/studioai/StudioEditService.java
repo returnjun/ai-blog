@@ -2,8 +2,6 @@ package daoha.top.domain.studioai;
 
 import daoha.top.domain.content.adapter.repository.IArticleHistory;
 import daoha.top.domain.content.adapter.repository.IArticleHistory.Snapshot;
-import daoha.top.domain.content.adapter.repository.ICategoryRepository;
-import daoha.top.domain.content.model.entity.ArticleCategory;
 import daoha.top.domain.content.model.entity.ManagedArticle;
 import daoha.top.domain.content.model.valobj.ArticleContent;
 import daoha.top.domain.content.service.ArticleManagementService;
@@ -22,18 +20,15 @@ public class StudioEditService {
     private final StudioEditStore reviews;
     private final ArticleManagementService articles;
     private final IArticleHistory history;
-    private final ICategoryRepository categories;
     private final IMediaAssetRepository assets;
 
     public StudioEditService(StudioEditStore reviews, ArticleManagementService articles, IArticleHistory history,
-            ICategoryRepository categories, IMediaAssetRepository assets) {
-        this.reviews=reviews; this.articles=articles; this.history=history;
-        this.categories=categories; this.assets=assets;
+            IMediaAssetRepository assets) {
+        this.reviews=reviews; this.articles=articles; this.history=history; this.assets=assets;
     }
 
     public List<Ticket> tickets(long owner,long conversation) { return reviews.byConversation(owner,conversation); }
     public List<Picture> pictures(long owner,String query,int page) { return reviews.pictures(owner,query,page); }
-    public List<ArticleCategory> categories() { return categories.list(false); }
     public List<IArticleHistory.Revision> versions(long owner,long id,Integer before) {
         articles.detail(owner,id).requireEditable(false);
         return history.revisions(owner,id,before==null?Integer.MAX_VALUE:before);
@@ -49,6 +44,10 @@ public class StudioEditService {
 
     record Plan(ManagedArticle original,Snapshot proposed) {}
 
+    private static void requireChange(Snapshot before,Snapshot after) {
+        if (after.equals(before)) throw SiteException.invalid("内容没有变化，无需再次保存");
+    }
+
     void requireImage(long owner,long mediaId) {
         var image=assets.owned(owner,mediaId);
         if (image==null || !image.ready() || !Set.of("image/jpeg","image/png","image/webp","image/gif").contains(image.mime()))
@@ -61,8 +60,8 @@ public class StudioEditService {
         Snapshot before=old==null?null:Snapshot.of(old);
         Snapshot restore="restore_article".equals(change.operation())?
                 history.read(owner,old.id(),change.restoreVersion()):null;
-        Snapshot after=change.propose(before,categories(),restore,preserveVisibility);
-        if (after.equals(before)) throw SiteException.invalid("内容没有变化，无需再次保存");
+        Snapshot after=change.propose(before,restore,preserveVisibility);
+        requireChange(before,after);
         return new Plan(old,after);
     }
 
@@ -113,7 +112,10 @@ public class StudioEditService {
         requirePending(t);
         if (!Objects.equals(t.version(),baseVersion)) throw SiteException.conflict("请重新打开改稿并确认版本");
         ManagedArticle old=original(owner,t.articleId(),t.version());
-        var expected=preview(owner,review,old,true).expose().stream().map(Picture::id).toList();
+        var preview=preview(owner,review,old,true);
+        // 旧版待审稿可能仅修改了已移除的字段，不能为无变化的稿件创建新版本。
+        requireChange(preview.before(),preview.after());
+        var expected=preview.expose().stream().map(Picture::id).toList();
         if (!expected.equals(publicMedia==null?List.of():publicMedia))
             throw SiteException.conflict("待公开的文件已变化或未确认，请重新预览并确认");
         ManagedArticle result=old==null?articles.create(owner,review.proposed().content())

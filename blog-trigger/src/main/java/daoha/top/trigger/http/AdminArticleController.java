@@ -46,6 +46,11 @@ public class AdminArticleController implements IAdminArticleService {
         return success(dto(articles.detail(session.currentId(), id)));
     }
 
+    @Override @GetMapping("/about")
+    public Response<ManagedArticleDTO> about() {
+        return success(articles.about(session.currentId()).map(this::dto).orElse(null));
+    }
+
     @Override @PostMapping
     public Response<ManagedArticleDTO> create(@RequestBody ArticleWriteDTO input) {
         return success(dto(articles.create(session.currentId(), content(input), PublicationTimeChange.parse(input.publicationTime()))));
@@ -92,14 +97,14 @@ public class AdminArticleController implements IAdminArticleService {
 
     private ArticleContent content(ArticleWriteDTO request) {
         return new ArticleContent(request.slug(), request.articleType(), request.title(), request.summary(),
-                request.bodyMarkdown(), request.categoryId(), request.coverMediaId(), request.tags(),
+                request.bodyMarkdown(), request.coverMediaId(), request.tags(),
                 request.visibility(), request.contentDate(), request.featuredRank());
     }
 
     private ManagedArticleDTO dto(ManagedArticle article) {
         var content = article.content();
         return new ManagedArticleDTO(article.id(), content.slug(), content.articleType(), content.title(), content.summary(),
-                content.bodyMarkdown(), content.categoryId(), content.coverMediaId(), content.tags(), content.visibility(),
+                content.bodyMarkdown(), content.coverMediaId(), content.tags(), content.visibility(),
                 content.contentDate(), content.featuredRank(), article.status(), article.version(), article.createdAt(),
                 article.updatedAt(), article.publishedAt(), article.deletedAt(), article.draftPublishedAt(),
                 article.scheduledAt(), article.scheduleFailed());

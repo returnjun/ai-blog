@@ -2,9 +2,19 @@
 
 这是个人网站的 Java 17 / Spring Boot 后端。MyBatis 从 MySQL 读取文章、作品、工具和站点设置。浏览器中的访客网站和站主写作台由相邻的 [blog-front 前端项目](../blog-front/README.md) 提供，使用同源 HTTP 接口读取内容、写作和管理媒体。
 
+## 发布
+
+参见[部署和迁移说明](docs/dev-ops/DEPLOY.md)。Java 与 Node 直接运行和 Docker Compose 共用同一份 JAR、前端文件和数据库结构。迁移现有博客时一并备份数据库、上传目录和模型主密钥。
+
 ## 本地启动
 
-需要 JDK 17、Maven（推荐 3.9.x）和 MySQL。开发环境使用 `127.0.0.1:3306/personal_site`。新库依次执行[建库](docs/dev-ops/mysql/sql/00_create_personal_site.sql)、[基础七表](docs/dev-ops/mysql/sql/personal_site_v1_7_tables.sql)、[读者与评论](docs/dev-ops/mysql/sql/02_reader_discussion.sql)、[阅读统计](docs/dev-ops/mysql/sql/03_reading_metrics.sql)、[写作台 AI 会话](docs/dev-ops/mysql/sql/04_studio_ai.sql)、[对话模型记录](docs/dev-ops/mysql/sql/05_studio_ai_model.sql)、[默认开启文章评论](docs/dev-ops/mysql/sql/06_article_comments_default_open.sql)、[对话文件附件](docs/dev-ops/mysql/sql/07_studio_ai_attachments.sql)、[后台对话与发布](docs/dev-ops/mysql/sql/08_studio_ai_tasks.sql)、[做个大决定](docs/dev-ops/mysql/sql/09_decision_board.sql)、[决定配图](docs/dev-ops/mysql/sql/10_decision_photo.sql)、[首条请求防重](docs/dev-ops/mysql/sql/11_studio_ai_retired_request.sql)、[对话模型偏好](docs/dev-ops/mysql/sql/12_studio_ai_model_preference.sql)、[写作台改稿与历史版本](docs/dev-ops/mysql/sql/13_studio_article_review.sql)、[对话自动操作](docs/dev-ops/mysql/sql/14_studio_agent.sql)、[工作台创作足迹](docs/dev-ops/mysql/sql/15_studio_activity.sql)、[草稿预设发布时间](docs/dev-ops/mysql/sql/16_draft_publication_time.sql)、[定时发布](docs/dev-ops/mysql/sql/17_article_schedule.sql)、[站主模型连接](docs/dev-ops/mysql/sql/18_studio_gateway.sql)。已有库按顺序补齐尚未执行的迁移，每个脚本只运行一次。升级时暂停写入。升级会一次性开启现有文章的评论，之后可在文章编辑页逐篇关闭。Docker 新数据卷按同一顺序初始化。
+需要 JDK 17、Maven（推荐 3.9.x）和 MySQL。开发环境使用 `127.0.0.1:3306/personal_site`。新库依次执行[建库](docs/dev-ops/mysql/sql/00_create_personal_site.sql)、[基础七表](docs/dev-ops/mysql/sql/personal_site_v1_7_tables.sql)、[读者与评论](docs/dev-ops/mysql/sql/02_reader_discussion.sql)、[阅读统计](docs/dev-ops/mysql/sql/03_reading_metrics.sql)、[写作台 AI 会话](docs/dev-ops/mysql/sql/04_studio_ai.sql)、[对话模型记录](docs/dev-ops/mysql/sql/05_studio_ai_model.sql)、[默认开启文章评论](docs/dev-ops/mysql/sql/06_article_comments_default_open.sql)、[对话文件附件](docs/dev-ops/mysql/sql/07_studio_ai_attachments.sql)、[后台对话与发布](docs/dev-ops/mysql/sql/08_studio_ai_tasks.sql)、[做个大决定](docs/dev-ops/mysql/sql/09_decision_board.sql)、[决定配图](docs/dev-ops/mysql/sql/10_decision_photo.sql)、[首条请求防重](docs/dev-ops/mysql/sql/11_studio_ai_retired_request.sql)、[对话模型偏好](docs/dev-ops/mysql/sql/12_studio_ai_model_preference.sql)、[写作台改稿与历史版本](docs/dev-ops/mysql/sql/13_studio_article_review.sql)、[对话自动操作](docs/dev-ops/mysql/sql/14_studio_agent.sql)、[工作台创作足迹](docs/dev-ops/mysql/sql/15_studio_activity.sql)、[草稿预设发布时间](docs/dev-ops/mysql/sql/16_draft_publication_time.sql)、[定时发布](docs/dev-ops/mysql/sql/17_article_schedule.sql)、[站主模型连接](docs/dev-ops/mysql/sql/18_studio_gateway.sql)、[相册](docs/dev-ops/mysql/sql/19_photo_album.sql)、[关于我](docs/dev-ops/mysql/sql/20_about_page.sql)、[未来的一封信](docs/dev-ops/mysql/sql/21_future_letter.sql)、[移除文章分类](docs/dev-ops/mysql/sql/22_remove_article_categories.sql)、[文章评论直接发布](docs/dev-ops/mysql/sql/23_publish_article_comments.sql)、[全站累计访客](docs/dev-ops/mysql/sql/24_site_visitors.sql)。已有库在升级前暂停写入，按顺序补齐尚未执行的迁移，每个脚本只运行一次。Docker 新数据卷按同一顺序初始化。
+
+已升级到第 18 号迁移的库，先执行 19 创建 `photo_album` 与 `photo_album_item` 两张表，媒体删除保护也依赖这两张表。再执行 20 关闭已有 `about` 页面评论，保留正文、版本、发表时间和历史留言。原先开启评论的页面会由数据库触发器更新修改时间。第 20 号迁移不会创建页面，也不会改动其他文章的评论开关。第 21 号迁移创建 `future_letter` 表，保存读者信件及投递状态。
+
+执行第 22 号迁移前，停止旧版后端和其他写入进程，备份 `category` 表及 `SELECT id, category_id FROM article` 的查询结果。该迁移会删除分类表和文章的分类列，保留文章、类型和标签。
+
+执行第 23 号迁移前，停止旧版后端和其他写入进程并备份 `article_comment` 表。原已通过的评论转为 `PUBLISHED`，已撤回的仍为 `WITHDRAWN`。旧的待审、驳回和隐藏记录归档为 `ARCHIVED`，不会自动公开。完成迁移后同步部署新版前后端，再恢复写入。
 
 本地站主建好后，可选用[2025 年下半年阅读归档](docs/dev-ops/mysql/sql/personal_site_archive_2025_h2.sql)填充首页、作品集和工具目录。脚本默认使用 `admin`，可在同一数据库连接中设置 `@archive_owner_login` 指定已有站主。重复执行会按网址标识跳过已导入的内容。
 
@@ -30,27 +40,54 @@ Windows 下在项目根目录运行[启动脚本](start-local.ps1)。第一次�
 
 前端联调使用 [OpenAPI 3.0.3 接口文档](docs/api/openapi.yaml)。将该文件导入 Apifox、Postman 或本地 Swagger 工具即可查看参数、请求体、返回字段及错误。
 
-独立前端的公开页面有 `/`、`/articles`、`/articles/{slug}`、`/projects`、`/projects/{slug}`、`/tools`、`/catalog/tools/{slug}` 和 `/about`。“关于我”读取 slug 为 `about` 的公开独立页面。工具目录详情中的访问入口可以指向独立工具。Markdown 正文支持本地媒体地址 `/media/{id}`，浏览器渲染时关闭原始 HTML。
+独立前端的公开页面有 `/`、`/articles`、`/articles/{slug}`、`/projects`、`/projects/{slug}`、`/tools`、`/tools/future-letter`、`/catalog/tools/{slug}`、`/albums`、`/albums/{id}` 和 `/about`。“关于我”读取 slug 为 `about` 的公开独立页面。工具目录详情中的访问入口可以指向独立工具。Markdown 正文支持本地媒体地址 `/media/{id}`，浏览器渲染时关闭原始 HTML。
 
-以下业务接口以 `/api/v1` 为前缀，文件字节独立从 `/media/{id}` 读取。JSON 响应使用 `{code, info, data}`；分页数据使用 `{items, total}`，分类列表直接返回数组。
+以下业务接口以 `/api/v1` 为前缀，媒体库文件使用独立路径 `/media/{id}`。JSON 响应使用 `{code, info, data}`，分页数据使用 `{items, total}`，相册列表直接返回数组。
 
 | 模块 | 公开入口 | 写作台入口与操作 |
 |---|---|---|
-| 内容 `content` | `GET /articles` 支持类型、分类、精确标签、关键词和分页，只读取摘要列；`GET /articles/{slug}` 返回正文。 `GET /categories` 返回含公开分区文章的分类。 | `/admin/articles` 创建草稿、分页；`/{id}` 查看、保存；`PUT /{id}/autosave` 自动保存草稿；`POST /{id}/{publish\|offline\|trash\|restore}` 变更状态。`/admin/categories` 列出、添加分类，`/{id}` 支持改名、排序与删除。 |
+| 内容 `content` | `GET /articles` 支持类型、精确标签、关键词、发布日期和分页，只读取摘要列；`GET /articles/{slug}` 返回正文。 | `/admin/articles` 创建草稿、分页；`/{id}` 查看、保存；`PUT /{id}/autosave` 自动保存草稿；`POST /{id}/{publish\|offline\|trash\|restore}` 变更状态。 |
 | 展示 `showcase` | `GET /projects`、`GET /tools` 及各自的 `/{slug}` 详情。作品可按开发阶段、技术栈筛选。 | `/admin/projects`、`/admin/tools` 支持草稿、修改、上下线、回收和恢复。项目阶段与发布状态独立；工具目录另有公开或私密属性。 |
 | 媒体 `media` | `GET /media/{id}` 返回已就绪的公开文件；登录的所有者也可读取自己的已就绪私密文件。 | `GET /admin/media` 分页，`POST /admin/media` 用 multipart 的 `file` 字段上传；`PUT /admin/media/{id}/visibility` 改可见性，`DELETE /admin/media/{id}` 删除。 |
+| 相册 `media` | `GET /albums` 列出公开相册，`GET /albums/{id}` 返回详情，`GET /albums/{id}/photos/{mediaId}` 读取照片或封面。 | `GET /admin/albums` 列出本人相册，`POST /admin/albums` 创建，`GET`、`PUT`、`DELETE /admin/albums/{id}` 查看、整体保存或删除。 |
+| 创作足迹 `activity` | `GET /activity` 读取近 30 天的每日操作次数。 | `GET /admin/activity` 查看本人逐日操作分类，可选年份。 |
 | 背景音乐 | `GET /music` 依序返回已公开的可用曲目。音频从 `/media/{id}` 读取，支持单段字节范围。 | `POST /admin/music/upload` 上传私密音频。用 `GET /admin/music` 读取歌单与音频库，`PUT /admin/music` 提交版本、完整曲目顺序和要更改的文件权限。 |
 | 身份 `identity` | 访客公开阅读无需登录。 | `POST /admin/session` 登录，`GET /admin/session` 查询当前身份，`DELETE /admin/session` 退出。会话使用服务端签发的 HttpOnly Cookie；后台请求核对账号启用状态和会话版本。 |
 | 读者 `identity` | `/reader/registration` 发邮箱验证码，`/reader/verification` 设置昵称和密码。`/reader/session` 登录、查看或退出，`/reader/password/forgot` 和 `/reader/password/reset` 用于找回密码。 | 评论管理页按邮箱查询已验证读者，可停用或恢复账号。读者 Cookie 和站主 Cookie 单独撤销。 |
-| 评论 `discussion` | `GET /articles/{slug}/comments` 读取已公开留言。登录后在 `/reader/articles/{slug}/comments` 查看本人记录、发表纯文本评论，通过 `DELETE /reader/comments/{id}` 撤回。分页参数为 `page` 和 `pageSize`。 | `/admin/comments` 查看审核队列，`PUT /admin/comments/{id}/status` 通过、驳回或隐藏；文章编辑页通过 `/admin/articles/{id}/comments/settings` 开关新评论。 |
-| 统计 `analytics` | `GET /analytics/articles/{slug}` 查询累计阅读量、本文在线和全站在线；`GET /analytics/site` 只查询全站在线。访客页面展示成功后向 `/analytics/visit` 或 `/analytics/heartbeat` 上报。 | 写作台预览不触发上报。 |
+| 未来的一封信 `letter` | 读者登录后在 `/reader/future-letters` 用 `POST` 定时寄信、`GET` 分页查看。`GET /reader/future-letters/{id}` 到期拆信，`DELETE` 到期前撤销。 | 仅限读者本人，站主会话不能代替读者会话。 |
+| 评论 `discussion` | `GET /articles/{slug}/comments` 阅读公开评论。读者登录后在 `/reader/articles/{slug}/comments` 用 `GET` 查看本人评论，用 `POST` 发表纯文本评论，发表后立即公开。用 `DELETE /reader/comments/{id}` 撤回本人评论。 | `GET /admin/comments` 分页列出自己文章下的公开评论。`DELETE /admin/comments/{id}` 删除不合适的评论。文章编辑页通过 `/admin/articles/{id}/comments/settings` 开关新评论。 |
+| 统计 `analytics` | `GET /analytics/articles/{slug}` 查询累计阅读量、本文在线和全站在线；`GET /analytics/site` 查询全站在线和累计访客。访客页面展示成功后向 `/analytics/visit` 或 `/analytics/heartbeat` 上报。 | 写作台预览不触发上报。 |
 | 配置 `settings` | `GET /settings` 读取站名、简介、网站时区与每页条数。 | `GET /admin/settings` 查看配置，`PUT /admin/settings/{key}` 按键保存。每页条数支持 1–100，站点时区使用有效时区名称。设置页用 `GET /admin/settings/storage-providers` 读取本次部署已启用的存储方式。 |
 
-读者和站主写请求（含注册、登录、上传）须同源，并带 `X-Blog-Request: 1`。非法输入返回 400，未登录返回 401，来源校验失败返回 403，状态冲突返回 409，限频返回 429。文章改为私密、下线或回收后，公开详情及评论接口统一返回 404。关闭新评论时仍可阅读已审核的留言。技术、生活、日记和独立页从新建起均默认接受评论。站主可逐篇关闭或重新开启，改类型和重新发布均保留该选择。
+读者和站主写请求（含注册、登录、上传）须同源，并带 `X-Blog-Request: 1`。非法输入返回 400，未登录返回 401，来源校验失败返回 403，状态冲突返回 409，限频返回 429。文章改为私密、下线或回收后，公开详情、按文章读取评论和发表评论的接口均返回 404。
+
+### 文章评论
+
+技术、生活、日记和除「关于我」以外的独立页面默认开启评论。站主可逐篇关闭或重新开启，改类型和重新发布均保留该选择。关闭新评论后仍可阅读已有的公开评论。
+
+评论列表使用 `page` 和 `pageSize` 分页，按评论 ID 倒序排列。所有列表只返回 `PUBLISHED` 的评论。公开列表中，只有当前登录读者自己的评论标记为 `mine=true`。发表成功和本人列表也返回 `mine=true`。访客和站主管理列表中该值始终为 `false`。
+
+公开列表根据读者会话标记本人评论，请从同源页面请求，响应带 `Cache-Control: no-store`。查看本人评论、发表和撤回时可传 `X-Blog-Expected-Author: READER:<读者编号>`。如果其他标签页已切换到不同的读者账号，这些请求会返回 409，避免以错误身份操作。
+
+读者只能撤回本人仍公开的评论，站主只能删除自己文章下仍公开的评论。评论不存在、已撤回、已删除或不属于当前账号的管理范围时，操作返回 404。撤回和删除分别标记为 `WITHDRAWN` 和 `DELETED`，记录从所有评论列表移除。每位读者在最近一分钟内最多发表 5 条，已撤回和已删除的记录也计入额度。站主删除评论的操作记为 `COMMENT_DELETE`，历史 `COMMENT_MODERATE` 操作记录保留。
+
+### 关于我
+
+站主从写作台 `/admin/about` 编辑自我介绍。`GET /api/v1/admin/articles/about` 只读取当前站主的页面，包括草稿、私密、下线和回收站状态。没有本人页面时 `data` 为 `null`。首次用 `POST /api/v1/admin/articles` 创建草稿时指定 `articleType=PAGE` 和 `slug=about`，此后保持这两个字段不变。用 `PUT /api/v1/admin/articles/{id}` 携带最新 `version` 保存，草稿通过 `POST /api/v1/admin/articles/{id}/publish` 发布。回收站中的页面先恢复再编辑。
+
+前台 `/about` 通过 `GET /api/v1/articles/about` 读取公开、已发布且未回收的页面。该页不显示评论区，公开评论和读者本人评论接口始终返回关闭状态及空列表。读者提交新留言或站主尝试开启评论会返回 409。页面不可公开阅读时，访客读取页面和评论均返回 404。
+
+### 相册
+
+站主在 `/admin/albums` 创建相册、选择封面、调整照片顺序和说明。图片先通过 `POST /api/v1/admin/media` 的 `file` 字段上传，每张最多 25 MB。相册可为空，最多 300 张，仅接受本人媒体库已就绪的 JPEG、PNG、WebP 或 GIF。同一张照片在同一相册只能出现一次，未指定封面时使用首张照片。
+
+保存提交完整的 `photos` 列表，更新时在请求体中携带 `version`，删除时用 `?version=…`。版本过期返回 409。`publishPhotoIds` 必须恰好列出本次通过这个相册新增公开的照片编号。新建公开相册或从私密改为公开需确认全部照片，已公开相册只确认新增照片。保存私密相册或没有新增公开照片时传空数组或省略。
+
+访客在 `/albums` 只能浏览公开相册。相册的照片地址单独校验相册可见性和成员关系，原文件 `/media/{id}` 的权限保持不变。照片移出、相册转私密或删除后，对应的相册照片地址返回 404，原文件保留。其他公开相册和已公开的原文件仍可访问。删除原文件前需先解除所有引用，包括私密相册。
 
 ### 做个大决定
 
-首页及导航栏的[做个大决定](http://127.0.0.1:5173/decisions)按选定的决定日期倒序排列。同一天内新发布的在前，实际发布时间单独记录。访客可以看决定和留言，读者和站主登录后可以发布、留言、查看自己的决定和撤回自己的内容。站主还可以移除其他人的内容。决定撤回后，其留言也不再公开或接受新留言。这里发布即公开，独立于文章评论审核。
+首页及导航栏的[做个大决定](http://127.0.0.1:5173/decisions)按选定的决定日期倒序排列。同一天内新发布的在前，实际发布时间单独记录。访客可以看决定和留言，读者和站主登录后可以发布、留言、查看自己的决定和撤回自己的内容。站主还可以移除其他人的内容。决定撤回后，其留言也不再公开或接受新留言。决定和留言发布后立即公开。
 
 顺序执行 [09_decision_board.sql](docs/dev-ops/mysql/sql/09_decision_board.sql) 和 [10_decision_photo.sql](docs/dev-ops/mysql/sql/10_decision_photo.sql)。已有决定表只需补 10。配图跟随决定公开和撤回，使用站点默认存储方式，独立于站主的文章媒体库。读者可选图、拖入或粘贴，最多 4 张，每张最多 8 MB，合计最多 16 MB。网页将 JPG、PNG、WebP 转为 JPEG 或 PNG，长边不超过 2400 像素。接口见 [OpenAPI](docs/api/openapi.yaml) 的「做个大决定」。标题最多 80 字，补充说明和留言各最多 1000 字。每个读者每分钟最多发布 5 次决定或留言，两者合计。
 
@@ -62,7 +99,9 @@ Windows 下在项目根目录运行[启动脚本](start-local.ps1)。第一次�
 
 MP4 导入及相关集成测试要求运行 Java 的环境能从 `PATH` 调用 `ffmpeg` 和 `ffprobe`，应用镜像已配置安装。通过背景音乐页上传 MP4 时仅保存第一条音轨为私密 M4A，原 AAC 音轨直接复制，其他可解码格式转为 AAC。无音轨时返回 400，不创建媒体。普通媒体上传仍保留视频，已入库的视频可调用 `POST /api/v1/admin/music/extract/{id}` 提取，原件及其权限不变。
 
-### 阅读量与在线人数
+### 阅读量、在线人数与累计访客
+
+首页的累计访客 `siteVisitors` 按浏览器去重。第 24 号迁移只纳入当时在线的浏览器，此后从任一公开页面首次上报都会计入。此前的文章阅读量无法还原历史访客数。`site_visitor` 仅保存匿名标识的摘要，首次登记与 `site_visitor_total` 加一在同一事务中完成。清理在线记录不影响累计数。刷新、跨页、多个标签和再次访问只计一次，清除站点数据或换浏览器后会重新计数。
 
 阅读量从启用统计时起累计。在公开的技术、生活或日记正文实际显示后，同一浏览器对同一篇文章每 30 分钟最多计入一次。时间窗从上次计入时开始；刷新、同浏览器的其他标签页和普通心跳不会延后窗口。文章改名保留累计量，转私密、下线或进入回收站后，公开统计接口返回 404。
 
@@ -72,7 +111,7 @@ MP4 导入及相关集成测试要求运行 Java 的环境能从 `PATH` 调用 `
 
 ### 读者注册与发信
 
-读者从前端 `/reader` 注册和登录。注册和重设密码使用 6 位随机数字验证码，保留前导零。通过 SMTP 投递，15 分钟内有效，重发替换旧码。服务端使用加盐慢哈希保存验证码，原 22 位验证码需重新获取。发件人名称为「春日部邮局」，若找不到可检查垃圾邮件。重置密码或停用账号会撤销已有读者会话。评论默认待审核，站主从 `/admin/comments` 处理。单个读者每分钟最多提交 5 条，撤回同样占用当分钟额度。
+读者从前端 `/reader` 注册和登录。注册和重设密码使用 6 位随机数字验证码，保留前导零。通过 SMTP 投递，15 分钟内有效，重发替换旧码。服务端使用加盐慢哈希保存验证码，原 22 位验证码需重新获取。发件人名称为「春日部邮局」，若找不到可检查垃圾邮件。重置密码或停用账号会撤销已有读者会话。
 
 发信配置可以写入本机已忽略的 `config/application-dev.properties`，或由部署环境注入。下例用于要求 STARTTLS 的 SMTP 服务，服务器、端口、账号、授权码和获准的发件地址须替换成服务商给出的值。
 
@@ -87,9 +126,25 @@ spring.mail.properties.mail.smtp.starttls.required=true
 personal-site.reader.mail-from=your-mailbox@example.com
 ```
 
-未配置可投递的 SMTP 时，需要实际发信的请求会返回 503。对外部署使用 HTTPS，并在 TLS 终止代理之后设置 `PERSONAL_SITE_READER_SECURE_COOKIE=true`。应用默认仅信任回环代理提供的客户端地址；当前独立前端按 TCP 客户端地址重建转发头。部署为其他拓扑时应让入口代理清理外部转发头，并在 Tomcat 中配置实际受信任的代理地址。
+未配置可投递的 SMTP 时，需要立即发信的验证码请求会返回 503。对外部署使用 HTTPS，并在 TLS 终止代理之后设置 `PERSONAL_SITE_READER_SECURE_COOKIE=true`。应用默认仅信任回环代理提供的客户端地址。当前独立前端按 TCP 客户端地址重建转发头。部署为其他拓扑时应让入口代理清理外部转发头，并在 Tomcat 中配置实际受信任的代理地址。
+
+### 未来的一封信
+
+在 [未来的一封信](http://127.0.0.1:5173/tools/future-letter) 登录读者账号，按设备本地时间选择投递时间。信只寄到本人已验证的邮箱，收件地址由服务端从读者账号读取。写请求需要同源及 `X-Blog-Request: 1`。
+
+- `POST /api/v1/reader/future-letters` 接收 `requestId`（UUID）、单行标题 `subject`（1–80 字）、正文 `body`（1–5000 字）和投递时间 `deliverAt`（ISO 8601 UTC 时间）。首次提交时须至少提前 1 分钟，最远可选 10 年后。
+- 每封新信生成一个 UUID。网络超时后用相同标识和原内容重试，会返回原信件的当前摘要。同一读者用相同标识更改内容、时间或重发已撤销的信会收到 409。
+- 四个信件接口都支持可选请求头 `X-Blog-Expected-Author: READER:<读者编号>`。使用打开信箱时的读者编号，能在其他标签页切换账号后阻止误投、误撤销或读取其他信箱。与当前登录身份不一致时返回 409。
+- `GET /api/v1/reader/future-letters?page=1&pageSize=10` 返回 `{items, total}`，每页 1–50 封。创建回执和列表只含编号、标题、时间与投递状态。到期后本人通过 `GET /api/v1/reader/future-letters/{id}` 查看正文，即使邮件投递失败也可在站内拆信。提前拆信返回 409。
+- `DELETE /api/v1/reader/future-letters/{id}` 可撤销尚未到期的待投递信件，成功返回 200，同时清空标题和正文，保留请求标识以防重发。已到期返回 409，其他读者的信、已撤销或不存在的信返回 404。
+
+定时信复用验证码的 SMTP 配置和发件地址 `personal-site.reader.mail-from`。后端默认启用投递任务（`blog.future-letters.enabled=true`），每 2 秒检查一次到期信件（`blog.future-letters.poll-ms=2000`）。关闭浏览器后任务仍可运行。设为 `false` 只暂停后台发信，读者仍可预约和到期拆信。
+
+预约成功时状态为 `PENDING`，投递时为 `SENDING`。后端投递前再次核对账号，已停用的账号不会发信。SMTP 发送失败时依次等待 1、5、30 分钟重试，再次失败则标记为 `FAILED`。已寄出 `SENT` 表示发信服务接受了邮件，实际收件还取决于收件服务。
 
 ### 文章发布时间
+
+`GET /api/v1/articles?publishedDate=2024-02-29` 查询当天公开发表的文章。日期对应 `publishedAt`，与记录日期 `contentDate` 相互独立。按站点配置 `site_timezone`（默认 `Asia/Shanghai`）计算当天零点到次日零点，含起点、不含终点。使用四位年份的 `YYYY-MM-DD`，年份 1000–9999。省略该参数可查询全部日期，空串、格式错误或不存在的日期返回 400。可与类型、标签、关键词和分页组合使用，`total` 统计符合全部条件的文章数。
 
 在写作台编辑文章，打开「投递设置」修改「发布时间」。按北京时间填写，精确到秒。选过去或当前时间再保存可以调整发表日期及列表顺序。「记录日期」独立保存，用于标记事情发生的那天。
 
@@ -99,7 +154,9 @@ personal-site.reader.mail-from=your-mailbox@example.com
 
 接口字段 `publicationTime` 要带时区偏移，普通保存省略时保留原值。草稿的回填时间由管理端的 `draftPublishedAt` 返回。预约使用独立的 `scheduledAt`，到期后写入正式 `publishedAt`。各接口见 [OpenAPI](docs/api/openapi.yaml)。
 
-### 工作台创作足迹
+### 创作足迹
+
+博客首页通过 `GET /api/v1/activity` 展示北京时间含今天在内的近 30 天。接口无需登录，按日期升序返回 `days`，无操作的日期补零。`total` 是操作总次数，`activeDays` 是有记录的天数。统计覆盖所有启用站主的创作记录，含私密内容的操作次数，排除未来记录。访客看不到站主身份、操作类型、具体时刻、资源编号或内容。
 
 工作台在最近编辑的草稿下展示当前站主的创作足迹。`GET /api/v1/admin/activity` 默认按北京时间统计含今天在内的近 365 天，传入 `?year=2026` 可按自然年查看。点击日期可查看各项操作次数。接口仅返回按日期和动作汇总的计数。
 
@@ -113,9 +170,9 @@ personal-site.reader.mail-from=your-mailbox@example.com
 
 在同一个输入框中说清要求即可。比如先发“把这段整理成一篇技术草稿”，接着说“把刚才那篇公开发布”，再说“把标题改成《例行检查》，其余不动”。新请求使用 `AUTO`，无需选择文章类型。模型先判断意图，再按需调用查询、写入或追问工具。讨论和建议保持只读，创作未要求公开时默认保存为私密草稿。明确要求发布时可直接公开新稿或已有草稿。每次只处理一篇文章。
 
-改原文支持正文、标题、摘要、标签、类型、分类、可见性、记录日期、发布日期、插图和恢复历史版本。重名、关键要求缺失或涉及未授权的私密文件时，助手会暂停并在当前会话中询问。直接回复编号或补充要求即可。文章归属、版本、媒体权限及任务租约由服务端校验，写入和对话结果在同一事务完成。旧版 `CHAT` 和 `PUBLISH` 请求沿用原语义，旧待审消息仍可核对或放弃。
+改原文支持正文、标题、摘要、标签、类型、可见性、记录日期、发布日期、插图和恢复历史版本。重名、关键要求缺失或涉及未授权的私密文件时，助手会暂停并在当前会话中询问。直接回复编号或补充要求即可。文章归属、版本、媒体权限及任务租约由服务端校验，写入和对话结果在同一事务完成。旧版 `CHAT` 和 `PUBLISH` 请求沿用原语义，旧待审消息仍可核对或放弃。
 
-已保存的改动沿用文章原网址。每次明确修改之前保存快照，自动保存草稿不逐次留档。可直接要求“列出刚才那篇的历史版本”和“恢复到版本 2”。恢复后版本号继续增加，可见性保持当前设置。历史记录不备份媒体文件本身。若分类或文件已删除，恢复时会重新检查引用。
+已保存的改动沿用文章原网址。每次明确修改之前保存快照，自动保存草稿不逐次留档。可直接要求“列出刚才那篇的历史版本”和“恢复到版本 2”。恢复后版本号继续增加，可见性保持当前设置。历史记录不备份媒体文件本身。恢复时会重新检查文章引用的媒体文件。
 
 可直接说“请联网查一下 Java 虚拟线程，附上来源链接”。模型从本条消息提取公开检索词，服务端限制为用户原文中的连续片段，最多 100 个字符。也兼容首行 `/联网 关键词`。不要把私人信息写入检索词。只读取结果摘要和链接，图片请从来源页核对许可后再使用。网页使用 Bing RSS 和中文维基百科，图片来源为 Wikimedia Commons，相关接口见 [MediaWiki 搜索说明](https://www.mediawiki.org/wiki/API:Search)。若运行环境需要 HTTP 代理，可设置 `personal-site.ai.search-proxy`，只影响搜索请求。
 
@@ -141,13 +198,14 @@ personal-site.reader.mail-from=your-mailbox@example.com
 
 | 界面 | 调用顺序与字段 |
 |---|---|
-| 首页与文章列表 | 先读 `GET /api/v1/settings`。接口分页默认 `page=1&size=20`，跟随站点设置时显式传 `size=page_size`。文章按 `type`、`categoryId`、`tag`、`keyword` 筛选。分类接口的 `data` 是数组。 |
+| 首页与文章列表 | 先读 `GET /api/v1/settings`。接口分页默认 `page=1&size=20`，跟随站点设置时显式传 `size=page_size`。文章按 `type`、`tag`、`keyword`、`publishedDate` 筛选。 |
 | 文章详情与关于我 | 用列表的 `slug` 取公开详情，渲染 `bodyMarkdown`。默认列表省略独立页，关于我用 `GET /api/v1/articles/about`。Markdown 渲染关闭原始 HTML。 |
 | 作品与工具 | 作品详情取 `/api/v1/projects/{slug}`。工具详情取 `/api/v1/tools/{slug}`，“进入工具”按钮使用响应中的 `entryUrl`。作品和工具的管理端都用数字 `id`。 |
-| 媒体选择器 | 用 `FormData` 的 `file` 字段上传，单文件上限 25 MB，由浏览器生成 multipart 的 Content-Type。取返回的 `id` 填入 `coverMediaId` 或 `iconMediaId`，正文插入 `![说明](/media/{id})`。文件默认私密，需要公开展示时先改媒体可见性。 |
+| 媒体选择器 | 用 `FormData` 的 `file` 字段上传，单文件上限 25 MB，由浏览器生成 multipart 的 Content-Type。取返回的 `id` 填入 `coverMediaId` 或 `iconMediaId`，正文插入 `![说明](/media/{id})`。文件默认私密，需要公开原文件地址时先改媒体可见性。 |
+| 公开相册 | 从列表的 `coverMediaId` 或详情 `photos` 的 `mediaId` 取图片编号，通过 `/api/v1/albums/{id}/photos/{mediaId}` 读取。空相册的封面编号为 `null`。 |
 | 站点设置 | 同时读取 `/api/v1/admin/settings` 和 `/api/v1/admin/settings/storage-providers` 生成表单。保存每页条数发送 `{"value":12}`；时区等文本键发送字符串。 |
 
-下面的请求函数适用于 JSON 业务接口。页面显示文件时直接使用 `/media/{id}` 作为图片地址或下载链接。
+下面的请求函数适用于 JSON 业务接口。媒体库的原文件地址为 `/media/{id}`，相册照片使用上表的专属地址。
 
 ```js
 async function api(path, { method = 'GET', body } = {}) {
@@ -179,7 +237,7 @@ await api('/admin/session', { method: 'POST', body: { username, password } });
 let article = await api('/admin/articles', { method: 'POST', body: {} });
 const editable = {
   slug: article.slug, articleType: 'TECH', title: '我的第一篇文章',
-  summary: null, bodyMarkdown: '## 开始写作', categoryId: null,
+  summary: null, bodyMarkdown: '## 开始写作',
   coverMediaId: null, tags: [], visibility: 'PUBLIC', contentDate: null, featuredRank: null
 };
 article = await api(`/admin/articles/${article.id}/autosave`, {
@@ -204,7 +262,7 @@ article = await api(`/admin/articles/${article.id}/publish`, {
 
 - **草稿与发布。** 编辑器可以自动保存草稿，已发布文章由站主明确保存修改。写入携带读取到的 `version`，条件更新同时核对身份、状态与版本。发布操作针对已保存版本，沿用已有的发布时间或草稿预设，两者均为空时取当前时间。`PUBLISHED + PRIVATE` 可用于定稿的私密日记。软删除保留原状态与 slug，恢复时重新检查访问条件。
 - **公开引用。** 内容写入事务按媒体 ID 升序锁行，核对归属、就绪状态以及公开展示所需的媒体可见性。检查范围包括封面或图标以及 Markdown 中的 `/media/数字`。正文引用采用保守文本匹配，文档示例代码中的同型路径也可能被识别为引用。回收站的正文和封面同样保护媒体免于删除。
-- **文件生命周期。** 当前文件存储适配器为 `LOCAL`，单文件上限 25 MB。上传后默认私密；公开文件改为私密会立即影响所有引用该文件的公开页面。识别为支持的图片或 MP4 时可内联查看，其他文件以附件下载。删除分阶段标记并在行锁内复核引用，文件操作失败后可重试。数据库记录和原始文件分开保存，备份时需同时保留数据库及上传目录。
+- **文件生命周期。** 当前文件存储适配器为 `LOCAL`，单文件上限 25 MB。上传后默认私密。改为私密后访客无法通过 `/media/{id}` 读取该文件，公开相册的照片地址独立授权。识别为支持的图片或 MP4 时可内联查看，其他文件以附件下载。删除分阶段标记并在行锁内复核引用，文件操作失败后可重试。数据库记录和原始文件分开保存，备份时需同时保留数据库及上传目录。
 
 ## DDD 代码放置与依赖
 
@@ -225,7 +283,7 @@ article = await api(`/admin/articles/${article.id}/publish`, {
 
 ### 如何扩展发布与存储
 
-[PublicationRuleFactory](blog-domain/src/main/java/daoha/top/domain/publication/service/factory/PublicationRuleFactory.java) 负责装配文章、作品和工具的发布规则。三个领域模型分别定义自己的发布条件，例如文章需要标题、工具需要可访问的入口。保存时按顺序检查发布必填项、领域关联和媒体。新增三类内容共用的发布要求时，在工厂的发布分支加入规则；仅针对工具的要求放在工具模型内。下表中的动作针对已保存的版本。
+[PublicationRuleFactory](blog-domain/src/main/java/daoha/top/domain/publication/service/factory/PublicationRuleFactory.java) 负责装配文章、作品和工具的发布规则。三个领域模型分别定义自己的发布条件，例如文章需要标题、工具需要可访问的入口。发布时先检查必填项，再检查引用的媒体。新增三类内容共用的发布要求时，在工厂的发布分支加入规则；仅针对工具的要求放在工具模型内。下表中的动作针对已保存的版本。
 
 | 动作 | 进入仓储条件更新之前 |
 |---|---|
@@ -239,13 +297,15 @@ article = await api(`/admin/articles/${article.id}/publish`, {
 
 ## 回归验证
 
-在独立 MySQL 测试库执行基础七表、读者评论、阅读统计、写作台 AI 会话、模型记录、默认开启文章评论、对话文件附件、后台任务、做个大决定、决定配图、首条请求防重、对话模型偏好和写作台改稿迁移。若与开发库位于同一实例，准备测试副本时把建库语句和基础脚本的 `USE` 指向测试库，在同一测试库运行后续迁移，然后将 `SPRING_DATASOURCE_URL` 指向该库。设置数据库凭据以及 `BLOG_TEST_INBOX_PYTHON`（Python 3.8–3.11 可执行文件路径）后运行。读者集成测试会打开临时回环 SMTP 端口，将真实邮件投递到本次测试的临时收件目录。
+在独立 MySQL 测试库依次执行基础七表和第 02 至 24 号迁移。若与开发库位于同一实例，准备测试副本时把建库语句和基础脚本的 `USE` 指向测试库，在同一测试库运行后续迁移，然后将 `SPRING_DATASOURCE_URL` 指向该库。请用未创建过 `about` 的测试库验证「关于我」，已有该页时 `DiscussionHttpIT` 会跳过这条用例以保留原文。设置数据库凭据以及 `BLOG_TEST_INBOX_PYTHON`（Python 3.8–3.11 可执行文件路径）后运行。读者集成测试会打开临时回环 SMTP 端口，将真实邮件投递到本次测试的临时收件目录。
+
+`PublicArticleHttpIT` 覆盖站点日期边界、组合筛选和分页。`FutureLetterHttpIT` 通过真实读者会话和 MySQL 检查权限、幂等、撤销和到期拆信。该测试关闭后台投递任务，不验证对外邮件送达。
 
 ```powershell
 mvn -pl blog-app -am "-Dtest=*IT" "-Dsurefire.failIfNoSpecifiedTests=false" test
 ```
 
-[DAO 集成测试](blog-app/src/test/java/daoha/top/test/dao)验证 MySQL 约束、查询条件及版本更新。[HTTP 集成测试](blog-app/src/test/java/daoha/top/test/http)启动真实服务端口，覆盖登录、写作、分类、可见性、回收恢复、媒体上传与下载、展示及配置。报告由 Maven 写入 `blog-app/target/surefire-reports/`。
+[DAO 集成测试](blog-app/src/test/java/daoha/top/test/dao)验证 MySQL 约束、查询条件及版本更新。[HTTP 集成测试](blog-app/src/test/java/daoha/top/test/http)启动真实服务端口，覆盖登录、写作、类型与标签筛选、可见性、回收恢复、媒体上传与下载、展示及配置。报告由 Maven 写入 `blog-app/target/surefire-reports/`。
 
 
 

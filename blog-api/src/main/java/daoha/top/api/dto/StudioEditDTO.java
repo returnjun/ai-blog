@@ -12,7 +12,7 @@ public final class StudioEditDTO {
     public record Ticket(long id,String requestId,String operation,String state,Long articleId,Integer version) {}
     public record Picture(long id,String name,String visibility) {}
     public record Revision(int version,String title,Instant savedAt) {}
-    public record Copy(String slug,String title,String summary,String bodyMarkdown,String articleType,Long categoryId,
+    public record Copy(String slug,String title,String summary,String bodyMarkdown,String articleType,
                        List<String> tags,String visibility,LocalDate contentDate,Instant publishedAt,Long coverMediaId,Integer featuredRank) {}
     public record Preview(Ticket ticket, Copy before, Copy after, String status, List<Picture> expose) {}
     public record Search(String query,boolean pictures) {}

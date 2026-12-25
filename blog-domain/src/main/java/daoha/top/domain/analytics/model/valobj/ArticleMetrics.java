@@ -1,4 +1,4 @@
 package daoha.top.domain.analytics.model.valobj;
 
-/** 一篇文章的累计阅读量、该文章以及全站当前活跃的独立浏览器数。 */
-public record ArticleMetrics(long viewCount, long articleOnline, long siteOnline) {}
+/** 全站统计和可选的文章统计。仅统计全站时，前两项为零。 */
+public record ArticleMetrics(long viewCount, long articleOnline, long siteOnline, long siteVisitors) {}

@@ -25,7 +25,6 @@ public interface StudioAiModel {
         String readMemory(int offset);
         String readAttachment(long fileId, int offset);
         String searchMedia(String query,int page);
-        String listCategories();
         String listVersions(long articleId,Integer before);
         boolean webAllowed();
         String searchWeb(boolean pictures);

@@ -39,25 +39,25 @@ public class PublicArticleController implements IPublicArticleService {
     @Override
     @GetMapping("/api/v1/articles")
     public Response<PageDTO<PublicArticleSummaryDTO>> list(@RequestParam(name = "type", required = false) String type,
-            @RequestParam(name = "categoryId", required = false) Long categoryId,
             @RequestParam(name = "tag", required = false) String tag,
             @RequestParam(name = "keyword", required = false) String keyword,
+            @RequestParam(name = "publishedDate", required = false) String publishedDate,
             @RequestParam(name = "page", defaultValue = "1") int page,
             @RequestParam(name = "size", defaultValue = "20") int size) {
-        var result = articles.search(new ArticleSearch(type, categoryId, tag, keyword), page, size);
+        var result = articles.search(ArticleSearch.parse(type, tag, keyword, publishedDate), page, size);
         return new Response<>(ResponseCode.SUCCESS.getCode(), ResponseCode.SUCCESS.getInfo(),
                 new PageDTO<>(result.items().stream().map(this::summary).toList(), result.total()));
     }
 
     private PublicArticleResponseDTO dto(PublicArticleEntity article) {
         return new PublicArticleResponseDTO(article.id(), article.slug(), article.articleType(), article.title(),
-                article.summary(), article.bodyMarkdown(), article.categoryId(), article.coverMediaId(),
+                article.summary(), article.bodyMarkdown(), article.coverMediaId(),
                 article.tags(), article.contentDate(), article.publishedAt());
     }
 
     private PublicArticleSummaryDTO summary(PublicArticleSummary article) {
         return new PublicArticleSummaryDTO(article.id(), article.slug(), article.articleType(), article.title(),
-                article.summary(), article.categoryId(), article.coverMediaId(), article.tags(),
+                article.summary(), article.coverMediaId(), article.tags(),
                 article.contentDate(), article.publishedAt());
     }
 

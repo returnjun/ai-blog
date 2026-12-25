@@ -55,6 +55,41 @@ class StudioActivityHttpIT {
         db.update("DELETE FROM article WHERE owner_id=?", owner);
     }
 
+    @Test void publicMonthCountsThirtyBeijingDatesAndNeverReturnsOperationDetails() {
+        String endpoint = "/api/v1/activity";
+        LocalDate today = LocalDate.now(BEIJING);
+        var before = http.getForObject(endpoint, JsonNode.class).path("data");
+        try (var author = AdminHttpFixture.create(admins, http)) {
+            try {
+                var start = today.minusDays(29).atStartOfDay().minusHours(8);
+                for (var time : List.of(start.minusSeconds(1), start, start.plusMinutes(1))) {
+                    long id = call(author, POST, ARTICLES, Map.of("title", "不公开的标题"), 200).path("id").asLong();
+                    assertEquals(1, db.update("UPDATE studio_activity SET occurred_at=? WHERE owner_id=? AND resource_id=? AND action='ARTICLE_CREATE'",
+                            time, author.id(), id));
+                }
+                var response = http.getForEntity(endpoint + "?year=2000&owner=0", JsonNode.class);
+                assertEquals(200, response.getStatusCode().value());
+                var month = response.getBody().path("data");
+                assertEquals(5, month.size());
+                assertEquals(today.minusDays(29).toString(), month.path("startDate").asText());
+                assertEquals(today.toString(), month.path("endDate").asText());
+                assertEquals(30, month.path("days").size());
+                long total = 0, active = 0;
+                for (int i = 0; i < 30; i++) {
+                    var day = month.path("days").get(i);
+                    assertEquals(2, day.size());
+                    assertEquals(today.minusDays(29-i).toString(), day.path("date").asText());
+                    long count = day.path("count").asLong(-1);
+                    assertEquals(before.path("days").get(i).path("count").asLong() + (i == 0 ? 2 : 0), count);
+                    total += count;
+                    if (count > 0) active++;
+                }
+                assertEquals(total, month.path("total").asLong());
+                assertEquals(active, month.path("activeDays").asLong());
+            } finally { clean(author.id()); }
+        }
+    }
+
     @Test void countsOnlyCommittedChangesAndKeepsHistoryAfterTrash() {
         assertEquals(401, http.getForEntity(ACTIVITY, JsonNode.class).getStatusCode().value());
         try (var author = AdminHttpFixture.create(admins, http); var other = AdminHttpFixture.create(admins, http)) {
@@ -159,7 +194,7 @@ class StudioActivityHttpIT {
                 transactions.executeWithoutResult(tx -> {
                     tx.setRollbackOnly();
                     articles.create(author.id(), new ArticleContent(null, "DIARY", "事务回滚", null, "未提交",
-                            null, null, List.of(), "PRIVATE", null, null));
+                            null, List.of(), "PRIVATE", null, null));
                     assertEquals(List.of("ARTICLE_CREATE"), events(author.id()));
                 });
                 assertEquals(0, db.queryForObject("SELECT COUNT(*) FROM article WHERE owner_id=?", Integer.class, author.id()));

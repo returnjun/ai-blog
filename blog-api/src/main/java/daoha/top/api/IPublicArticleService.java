@@ -9,5 +9,7 @@ import daoha.top.api.response.Response;
 public interface IPublicArticleService {
 
     Response<PublicArticleResponseDTO> getBySlug(String slug);
-    Response<PageDTO<PublicArticleSummaryDTO>> list(String type, Long categoryId, String tag, String keyword, int page, int size);
+    /** publishedDate 采用站点时区的自然日，格式 YYYY-MM-DD，省略时不限发布日期。 */
+    Response<PageDTO<PublicArticleSummaryDTO>> list(String type, String tag, String keyword,
+                                                   String publishedDate, int page, int size);
 }

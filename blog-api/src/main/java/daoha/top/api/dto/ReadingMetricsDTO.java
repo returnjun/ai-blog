@@ -4,6 +4,6 @@ package daoha.top.api.dto;
 public final class ReadingMetricsDTO {
     private ReadingMetricsDTO() {}
     public record Activity(String visitorId, String articleSlug) {}
-    public record ArticleStats(long viewCount, long articleOnline, long siteOnline) {}
-    public record SiteOnline(long siteOnline) {}
+    public record ArticleStats(long viewCount, long articleOnline, long siteOnline, long siteVisitors) {}
+    public record SiteStats(long siteOnline, long siteVisitors) {}
 }

@@ -116,7 +116,7 @@ public class StudioAgentWriter {
         }
         if (result.length() > 500_000) throw SiteException.invalid("插图后的稿件超过长度上限");
         return new ArticleContent(content.slug(), content.articleType(), content.title(), content.summary(), result.toString(),
-                content.categoryId(), selected.isEmpty() ? null : selected.get(0), content.tags(), "PRIVATE",
+                selected.isEmpty() ? null : selected.get(0), content.tags(), "PRIVATE",
                 content.contentDate(), content.featuredRank());
     }
 }

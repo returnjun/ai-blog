@@ -2,6 +2,7 @@ package daoha.top.domain.activity.service;
 
 import daoha.top.domain.activity.adapter.repository.IStudioActivityRepository;
 import daoha.top.domain.activity.model.valobj.ActivityCalendar;
+import daoha.top.domain.activity.model.valobj.PublicActivity;
 import daoha.top.types.exception.SiteException;
 import java.time.LocalDate;
 import java.time.ZoneOffset;
@@ -21,6 +22,10 @@ public class StudioActivityService {
     public StudioActivityService(IStudioActivityRepository log) { this.log = log; }
 
     private static final Map<String, String> LABELS = labels();
+    // 已下线的操作仅用于解读历史足迹，不再允许写入。
+    private static final Map<String, String> HISTORICAL_LABELS = Map.of(
+            "CATEGORY_CREATE", "新建分类", "CATEGORY_EDIT", "修改分类", "CATEGORY_DELETE", "删除分类",
+            "COMMENT_MODERATE", "审核评论");
 
     private static Map<String, String> labels() {
         Map<String, String> names = new LinkedHashMap<>();
@@ -42,11 +47,11 @@ public class StudioActivityService {
         names.put("MEDIA_DELETE", "删除媒体");
         names.put("MEDIA_VISIBILITY", "修改媒体权限");
         names.put("MUSIC_SAVE", "更新歌单");
-        names.put("COMMENT_MODERATE", "审核评论");
+        names.put("ALBUM_CREATE", "新建相册");
+        names.put("ALBUM_EDIT", "修改相册");
+        names.put("ALBUM_DELETE", "删除相册");
+        names.put("COMMENT_DELETE", "删除评论");
         names.put("COMMENT_CONFIG", "调整评论开关");
-        names.put("CATEGORY_CREATE", "新建分类");
-        names.put("CATEGORY_EDIT", "修改分类");
-        names.put("CATEGORY_DELETE", "删除分类");
         names.put("SETTING_EDIT", "修改站点设置");
         names.put("AI_TURN", "完成对话");
         names.put("AI_DELETE", "删除对话");
@@ -62,6 +67,14 @@ public class StudioActivityService {
     }
 
     @Transactional(readOnly = true)
+    public PublicActivity publicMonth() {
+        LocalDate today = LocalDate.now(SITE);
+        return PublicActivity.monthEnding(today, log.publicCounts(
+                today.minusDays(29).atStartOfDay().minusSeconds(SITE.getTotalSeconds()),
+                today.plusDays(1).atStartOfDay().minusSeconds(SITE.getTotalSeconds())));
+    }
+
+    @Transactional(readOnly = true)
     public ActivityCalendar calendar(long owner, Integer year) {
         LocalDate today = LocalDate.now(SITE);
         if (year != null && (year < 1001 || year > today.getYear()))
@@ -74,7 +87,8 @@ public class StudioActivityService {
         var byDay = new LinkedHashMap<LocalDate, List<ActivityCalendar.Action>>();
         long total = 0;
         for (var row : rows) {
-            var action = new ActivityCalendar.Action(row.code(), LABELS.getOrDefault(row.code(), "其他操作"), row.count());
+            String label = LABELS.getOrDefault(row.code(), HISTORICAL_LABELS.getOrDefault(row.code(), "其他操作"));
+            var action = new ActivityCalendar.Action(row.code(), label, row.count());
             byDay.computeIfAbsent(row.date(), key -> new ArrayList<>()).add(action);
             total += row.count();
         }

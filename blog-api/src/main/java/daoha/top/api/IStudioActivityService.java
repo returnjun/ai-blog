@@ -5,4 +5,5 @@ import daoha.top.api.response.Response;
 
 public interface IStudioActivityService {
     Response<StudioActivityDTO> activity(Integer year);
+    Response<StudioActivityDTO.PublicMonth> publicActivity();
 }

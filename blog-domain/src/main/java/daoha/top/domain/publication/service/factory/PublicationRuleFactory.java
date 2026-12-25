@@ -19,25 +19,21 @@ public class PublicationRuleFactory {
         this.media = media;
     }
 
-    /** 先查发布必填项，再查领域关联（如文章分类），最后按统一顺序锁定并检查媒体。 */
-    public PublicationRule forWrite(long owner, PublicationContent content, boolean published,
-                                    PublicationRule... relatedChecks) {
-        return forWrite(owner, content, published, List.of(), relatedChecks);
+    /** 已发布内容先检查必填项，所有写入都按统一顺序锁定并检查媒体。 */
+    public PublicationRule forWrite(long owner, PublicationContent content, boolean published) {
+        return forWrite(owner, content, published, List.of());
     }
 
     public PublicationRule forWrite(long owner, PublicationContent content, boolean published,
-                                    List<Long> publicMedia, PublicationRule... relatedChecks) {
-        return forWrite(owner, content, published, publicMedia, Disclosure.IMMEDIATE, relatedChecks);
+                                    List<Long> publicMedia) {
+        return forWrite(owner, content, published, publicMedia, Disclosure.IMMEDIATE);
     }
 
     public PublicationRule forWrite(long owner, PublicationContent content, boolean published,
-                                    List<Long> publicMedia, Disclosure disclosure, PublicationRule... relatedChecks) {
+                                    List<Long> publicMedia, Disclosure disclosure) {
         PublicationRule references = () -> media.check(owner, content.mediaId(), content.markdown(),
                 published && content.publicWhenPublished(), publicMedia, disclosure);
-        PublicationRule related = PublicationRule.inOrder(relatedChecks);
-        return published
-                ? PublicationRule.inOrder(content::requirePublishable, related, references)
-                : PublicationRule.inOrder(related, references);
+        return published ? PublicationRule.inOrder(content::requirePublishable, references) : references;
     }
 
     /** 恢复时沿用入回收站前的发布状态。下线或回收须能在引用文件失效时继续执行。 */

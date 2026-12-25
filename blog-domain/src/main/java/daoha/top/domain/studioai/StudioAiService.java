@@ -309,9 +309,6 @@ public class StudioAiService {
                 return JSON.toJSONString(edits.pictures(owner,q,page).stream().map(p ->
                         Map.of("mediaId",p.id(),"name",p.name(),"visibility",p.visibility())).toList());
             }
-            public String listCategories() {
-                return JSON.toJSONString(edits.categories().stream().map(c -> Map.of("id",c.id(),"name",c.name())).toList());
-            }
             public String listVersions(long articleId,Integer before) {
                 return JSON.toJSONString(edits.versions(owner,articleId,before).stream()
                         .map(v -> Map.of("version",v.version(),"title",v.title(),"savedAt",v.savedAt().toString())).toList());
@@ -358,7 +355,7 @@ public class StudioAiService {
         for (int n = 1; n <= mediaIds.size(); n++)
             if (!included.contains(n)) result.append("\n\n![配图 ").append(n).append("](/media/").append(mediaIds.get(n-1)).append("#image)");
         return new ArticleContent("ai-" + UUID.randomUUID(),type,answer.title().strip(),answer.summary(),
-                result.toString(),null,mediaIds.isEmpty() ? null : mediaIds.get(0),answer.tags(),"PUBLIC",null,null);
+                result.toString(),mediaIds.isEmpty() ? null : mediaIds.get(0),answer.tags(),"PUBLIC",null,null);
     }
 }
 

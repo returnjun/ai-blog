@@ -27,25 +27,34 @@
         VALUES (#{visitorKey}, UTC_TIMESTAMP(6))
         ON DUPLICATE KEY UPDATE last_seen_at = GREATEST(last_seen_at, UTC_TIMESTAMP(6))
     </insert>
+    <insert id="registerVisitor">
+        INSERT IGNORE INTO site_visitor (visitor_key) VALUES (UNHEX(#{visitorKey}))
+    </insert>
+    <update id="incrementVisitors">
+        UPDATE site_visitor_total SET visitor_count = visitor_count + 1 WHERE id = 1
+    </update>
 
     <resultMap id="snapshot" type="daoha.top.infrastructure.dao.po.ArticleMetricsPO">
         <constructor>
             <arg column="view_count" javaType="_long"/>
             <arg column="article_online" javaType="_long"/>
             <arg column="site_online" javaType="_long"/>
+            <arg column="site_visitors" javaType="_long"/>
         </constructor>
     </resultMap>
-    <sql id="siteOnlineCount">
-        SELECT COUNT(*) FROM site_presence WHERE last_seen_at > UTC_TIMESTAMP(6) - INTERVAL #{seconds} SECOND
+    <sql id="siteCounts">
+        (SELECT COUNT(*) FROM site_presence
+          WHERE last_seen_at > UTC_TIMESTAMP(6) - INTERVAL #{seconds} SECOND) AS site_online,
+        visitor_count AS site_visitors FROM site_visitor_total WHERE id = 1
     </sql>
-    <select id="countSiteOnline" resultType="long" useCache="false">
-        <include refid="siteOnlineCount"/>
+    <select id="siteMetrics" resultMap="snapshot" useCache="false">
+        SELECT 0 AS view_count, 0 AS article_online, <include refid="siteCounts"/>
     </select>
     <select id="metrics" resultMap="snapshot" useCache="false">
         SELECT COALESCE((SELECT view_count FROM article_read_total WHERE article_id = #{articleId}), 0) AS view_count,
                (SELECT COUNT(*) FROM article_read_window WHERE article_id = #{articleId}
                  AND last_seen_at > UTC_TIMESTAMP(6) - INTERVAL #{seconds} SECOND) AS article_online,
-               (<include refid="siteOnlineCount"/>) AS site_online
+               <include refid="siteCounts"/>
     </select>
 
     <!-- 在线判定直接使用时间窗，定期删除只负责回收空间。 -->

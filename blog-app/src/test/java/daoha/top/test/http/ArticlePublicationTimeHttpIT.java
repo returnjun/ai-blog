@@ -85,6 +85,26 @@ class ArticlePublicationTimeHttpIT {
         return Instant.parse(article.path(field).asText());
     }
 
+    @Test void contentDateRejectsOutOfRangeYearsBeforeSavingOrScheduling() {
+        var input = article(tag);
+        input.put("contentDate", "0999-12-31");
+        request(POST, ADMIN, input, 400);
+        assertEquals(0, db.queryForObject("SELECT COUNT(*) FROM article WHERE owner_id=?", Integer.class, author.id()));
+
+        input.put("contentDate", "9999-12-31");
+        var draft = request(POST, ADMIN, input, 200);
+        long id = draft.required("id").asLong();
+        String path = ADMIN + "/" + id;
+        input.put("version", draft.required("version").asInt());
+        input.put("contentDate", "+10000-01-01");
+        request(PUT, path + "/autosave", input, 400);
+        input.put("publicationTime", Instant.now().plusSeconds(3600).toString());
+        request(POST, path + "/schedule", input, 400);
+        assertEquals(draft, request(GET, path, null, 200));
+        assertEquals(1, db.queryForObject("SELECT COUNT(*) FROM article WHERE id=? "
+                + "AND content_date='9999-12-31' AND scheduled_at IS NULL", Integer.class, id));
+    }
+
     @Test void editingPublishedTimeReordersVisitorListAndArchivesOriginalWithoutChangingContentDate() {
         var input = article(tag);
         long id = request(POST, ADMIN, input, 200).path("id").asLong();

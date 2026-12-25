@@ -22,10 +22,21 @@ import static org.junit.jupiter.api.Assertions.*;
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
 class ContentManagementHttpIT {
     private static final String ADMIN = "/api/v1/admin/articles";
-    private static final String CATEGORIES = "/api/v1/admin/categories";
     @Autowired private TestRestTemplate http;
     @Autowired private IAdminUserDao admins;
     @Autowired private JdbcTemplate jdbc;
+
+    @Test
+    void articleCategoryRoutesAreRetiredForReadersAndAuthors() {
+        assertEquals(HttpStatus.NOT_FOUND, http.getForEntity("/api/v1/categories", String.class).getStatusCode());
+        String path = "/api/v1/admin/categories";
+        try (var author = AdminHttpFixture.create(admins, http)) {
+            assertEquals(HttpStatus.NOT_FOUND, call(author, HttpMethod.GET, path, null).getStatusCode());
+            assertEquals(HttpStatus.NOT_FOUND, call(author, HttpMethod.POST, path, Map.of()).getStatusCode());
+            assertEquals(HttpStatus.NOT_FOUND, call(author, HttpMethod.PUT, path + "/0", Map.of()).getStatusCode());
+            assertEquals(HttpStatus.NOT_FOUND, call(author, HttpMethod.DELETE, path + "/0", null).getStatusCode());
+        }
+    }
 
     @Test
     void privateDiaryExplicitPublicationOwnershipAndRecycle() {
@@ -35,24 +46,19 @@ class ContentManagementHttpIT {
         try (var author = AdminHttpFixture.create(admins, http); var other = AdminHttpFixture.create(admins, http)) {
             try {
                 assertEquals(401, http.getForEntity(ADMIN, JsonNode.class).getStatusCode().value());
-                JsonNode category = ok(call(author, HttpMethod.POST, CATEGORIES,
-                        Map.of("name", slug, "slug", slug, "sortOrder", 7)));
-                long categoryId = category.path("id").asLong();
-                assertEquals(409, call(author, HttpMethod.POST, CATEGORIES,
-                        Map.of("name", slug, "slug", slug)).getStatusCode().value());
                 Map<String, Object> draft = new HashMap<>(Map.of("slug", slug, "articleType", "DIARY",
-                        "title", "私密日记", "categoryId", categoryId, "visibility", "PRIVATE",
+                        "title", "私密日记", "summary", slug, "visibility", "PRIVATE",
                         "tags", List.of(" Java ", "Java", "", "日记"), "bodyMarkdown", "第一次编辑"));
                 var created = ok(call(author, HttpMethod.POST, ADMIN, draft));
                 long id = created.path("id").asLong();
                 String path = ADMIN + "/" + id;
                 assertEquals(0, created.path("version").asInt());
+                assertFalse(created.has("categoryId"));
                 assertEquals(2, created.path("tags").size());
                 assertEquals("Java", created.path("tags").get(0).asText());
                 assertEquals("DRAFT", created.path("status").asText());
                 assertEquals(404, call(other, HttpMethod.GET, path, null).getStatusCode().value());
                 assertEquals(404, call(other, HttpMethod.POST, path + "/publish", Map.of("version", 0)).getStatusCode().value());
-                assertEquals(409, call(author, HttpMethod.DELETE, CATEGORIES + "/" + categoryId, null).getStatusCode().value());
                 draft.put("version", 0);
                 draft.put("bodyMarkdown", "明确保存后展示的内容");
                 assertEquals(1, ok(call(author, HttpMethod.PUT, path + "/autosave", draft)).path("version").asInt());
@@ -67,38 +73,36 @@ class ContentManagementHttpIT {
                         new HttpEntity<>(reader), JsonNode.class).getStatusCode().value());
                 assertEquals(404, call(other, HttpMethod.GET, path, null).getStatusCode().value());
                 assertEquals("明确保存后展示的内容", ok(call(author, HttpMethod.GET, path, null)).path("bodyMarkdown").asText());
-                assertEquals(0, ok(http.getForEntity("/api/v1/articles?type=DIARY&categoryId=" + categoryId,
-                        JsonNode.class)).path("total").asInt());
+                String query = "/api/v1/articles?type=DIARY&tag=Java&keyword=" + slug;
+                assertEquals(0, ok(http.getForEntity(query, JsonNode.class)).path("total").asInt());
                 draft.put("version", 2);
                 draft.put("visibility", "PUBLIC");
                 assertEquals(409, call(author, HttpMethod.PUT, path + "/autosave", draft).getStatusCode().value());
                 assertEquals(3, ok(call(author, HttpMethod.PUT, path, draft)).path("version").asInt());
                 assertEquals("明确保存后展示的内容", ok(http.getForEntity(publicDetail, JsonNode.class)).path("bodyMarkdown").asText());
-                String query = "/api/v1/articles?type=DIARY&tag=Java&categoryId=" + categoryId;
                 var publicList = ok(http.getForEntity(query, JsonNode.class));
                 assertEquals(1, publicList.path("total").asLong());
                 var summary = publicList.path("items").get(0);
                 assertEquals(id, summary.path("id").asLong());
                 assertEquals("私密日记", summary.path("title").asText());
+                assertEquals("DIARY", summary.path("articleType").asText());
+                assertEquals(created.path("tags"), summary.path("tags"));
+                assertFalse(summary.has("categoryId"));
                 assertFalse(summary.has("bodyMarkdown"), "列表响应只暴露摘要字段，正文通过详情接口读取");
                 assertEquals(0, ok(http.getForEntity(query.replace("tag=Java", "tag=Jav"), JsonNode.class)).path("total").asLong());
-                assertTrue(ok(http.getForEntity("/api/v1/categories", JsonNode.class)).findValuesAsText("slug").contains(slug));
+                assertEquals(0, ok(http.getForEntity(query.replace("type=DIARY", "type=TECH"), JsonNode.class)).path("total").asLong());
                 assertEquals(4, ok(call(author, HttpMethod.POST, path + "/trash", Map.of("version", 3))).path("version").asInt());
                 assertEquals(404, http.getForEntity(publicDetail, JsonNode.class).getStatusCode().value());
+                assertEquals(0, ok(http.getForEntity(query, JsonNode.class)).path("total").asLong());
                 assertEquals(1, ok(call(author, HttpMethod.GET, ADMIN + "?inTrash=true", null)).path("total").asLong());
                 var restored = ok(call(author, HttpMethod.POST, path + "/restore", Map.of("version", 4)));
                 assertEquals(privateFinal.path("publishedAt"), restored.path("publishedAt"));
+                assertEquals(1, ok(http.getForEntity(query, JsonNode.class)).path("total").asLong());
                 assertEquals(6, ok(call(author, HttpMethod.POST, path + "/offline", Map.of("version", 5))).path("version").asInt());
-                assertFalse(ok(http.getForEntity("/api/v1/categories", JsonNode.class)).findValuesAsText("slug").contains(slug));
+                assertEquals(0, ok(http.getForEntity(query, JsonNode.class)).path("total").asLong());
                 assertEquals("OFFLINE", jdbc.queryForObject("SELECT status FROM article WHERE id=?", String.class, id));
-
-                assertEquals(200, call(author, HttpMethod.PUT, CATEGORIES + "/" + categoryId,
-                        Map.of("slug", slug, "name", "新名称-" + slug, "sortOrder", 1)).getStatusCode().value());
-                jdbc.update("DELETE FROM article WHERE id=? AND owner_id=?", id, author.id());
-                assertEquals(200, call(author, HttpMethod.DELETE, CATEGORIES + "/" + categoryId, null).getStatusCode().value());
             } finally {
                 jdbc.update("DELETE FROM article WHERE owner_id=?", author.id());
-                jdbc.update("DELETE FROM category WHERE slug=?", slug);
                 jdbc.update("DELETE s FROM reader_session s JOIN reader_account r ON r.id=s.reader_id WHERE r.email=?", readerEmail);
                 jdbc.update("DELETE FROM reader_account WHERE email=?", readerEmail);
             }

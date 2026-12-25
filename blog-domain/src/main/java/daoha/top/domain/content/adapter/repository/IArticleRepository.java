@@ -19,6 +19,7 @@ public interface IArticleRepository {
     Optional<PublicArticleEntity> findPublicBySlug(String slug);
     PageResult<PublicArticleSummary> search(ArticleSearch filter, long offset, int size);
     Optional<ManagedArticle> findOwned(long owner, long id);
+    Optional<ManagedArticle> findOwnedBySlug(long owner, String slug);
     PageResult<ManagedArticle> listOwned(long owner, ArticleManagementFilter filter, long offset, int size);
     long createDraft(long owner, ArticleContent content, java.time.Instant draftPublishedAt);
     boolean save(long owner, long id, int version, ArticleContent content, boolean autosave,

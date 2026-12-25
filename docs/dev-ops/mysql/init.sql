@@ -1,4 +1,4 @@
--- Docker 新数据卷按依赖顺序初始化；历史文章归档由站主建号后自行导入。
+-- Docker 新数据卷按依赖顺序初始化。历史文章归档由站主建号后自行导入。
 SOURCE /opt/personal-site/sql/00_create_personal_site.sql;
 USE personal_site;
 SOURCE /opt/personal-site/sql/personal_site_v1_7_tables.sql;
@@ -19,3 +19,9 @@ SOURCE /opt/personal-site/sql/15_studio_activity.sql;
 SOURCE /opt/personal-site/sql/16_draft_publication_time.sql;
 SOURCE /opt/personal-site/sql/17_article_schedule.sql;
 SOURCE /opt/personal-site/sql/18_studio_gateway.sql;
+SOURCE /opt/personal-site/sql/19_photo_album.sql;
+SOURCE /opt/personal-site/sql/20_about_page.sql;
+SOURCE /opt/personal-site/sql/21_future_letter.sql;
+SOURCE /opt/personal-site/sql/22_remove_article_categories.sql;
+SOURCE /opt/personal-site/sql/23_publish_article_comments.sql;
+SOURCE /opt/personal-site/sql/24_site_visitors.sql;

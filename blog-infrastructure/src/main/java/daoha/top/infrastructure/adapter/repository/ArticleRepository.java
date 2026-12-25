@@ -12,6 +12,7 @@ import daoha.top.domain.content.model.valobj.ArticleSearch;
 import daoha.top.types.exception.SiteException;
 import daoha.top.types.model.PageResult;
 import daoha.top.infrastructure.dao.IArticleDao;
+import daoha.top.infrastructure.dao.ISiteSettingDao;
 import daoha.top.infrastructure.dao.po.ArticlePO;
 import org.springframework.stereotype.Repository;
 import org.springframework.dao.DuplicateKeyException;
@@ -19,6 +20,7 @@ import org.springframework.dao.DataIntegrityViolationException;
 
 import java.time.Instant;
 import java.time.LocalDateTime;
+import java.time.ZoneId;
 import java.time.ZoneOffset;
 import java.util.List;
 import java.util.Optional;
@@ -27,9 +29,11 @@ import java.util.Optional;
 @Repository
 public class ArticleRepository implements IArticleRepository {
     private final IArticleDao articleDao;
+    private final ISiteSettingDao settings;
 
-    public ArticleRepository(IArticleDao articleDao) {
+    public ArticleRepository(IArticleDao articleDao, ISiteSettingDao settings) {
         this.articleDao = articleDao;
+        this.settings = settings;
     }
 
     @Override
@@ -39,20 +43,37 @@ public class ArticleRepository implements IArticleRepository {
 
     @Override
     public PageResult<PublicArticleSummary> search(ArticleSearch filter, long offset, int size) {
-        var criteria = new IArticleDao.PublicFilter(filter.type(), filter.categoryId(), filter.tag(), filter.keyword(), null, null);
+        LocalDateTime from = null, before = null;
+        if (filter.publishedDate() != null) {
+            var setting = settings.findByKey("site_timezone");
+            var zone = ZoneId.of(setting == null ? "Asia/Shanghai" : JSON.parseObject(setting.getSettingValue(), String.class));
+            // 分别换算两个本地零点，兼容夏令时。UTC 列可继续使用索引范围查询。
+            var date = filter.publishedDate();
+            from = databaseTime(date.atStartOfDay(zone).toInstant());
+            before = databaseTime(date.plusDays(1).atStartOfDay(zone).toInstant());
+            // 站点日期位于 MySQL DATETIME 的首尾两天时，越界的一侧无需限制。
+            if (from.getYear() < 1000) from = null;
+            if (before.getYear() > 9999) before = null;
+        }
+        var criteria = new IArticleDao.PublicFilter(filter.type(), filter.tag(), filter.keyword(), from, before);
         var items = articleDao.listPublicSummaries(criteria, offset, size).stream().map(this::toSummary).toList();
         return new PageResult<>(items, articleDao.countPublic(criteria));
     }
 
     private PublicArticleSummary toSummary(ArticlePO row) {
         return new PublicArticleSummary(row.getId(), row.getSlug(), row.getArticleType(), row.getTitle(), row.getSummary(),
-                row.getCategoryId(), row.getCoverMediaId(), JSON.parseArray(row.getTags(), String.class),
+                row.getCoverMediaId(), JSON.parseArray(row.getTags(), String.class),
                 row.getContentDate(), utc(row.getPublishedAt()));
     }
 
     @Override
     public Optional<ManagedArticle> findOwned(long owner, long id) {
         return Optional.ofNullable(articleDao.findOwnedById(owner, id)).map(this::toManaged);
+    }
+
+    @Override
+    public Optional<ManagedArticle> findOwnedBySlug(long owner, String slug) {
+        return Optional.ofNullable(articleDao.findOwnedBySlug(owner, slug)).map(this::toManaged);
     }
 
     @Override
@@ -71,6 +92,7 @@ public class ArticleRepository implements IArticleRepository {
     @Override
     public long createDraft(long owner, ArticleContent content, Instant draftPublishedAt) {
         ArticlePO row = writable(owner, content, draftPublishedAt);
+        row.setInitialCommentsOpen(ArticleContent.supportsComments(content.slug()));
         try {
             articleDao.insertDraft(row);
             return row.getId();
@@ -95,9 +117,8 @@ public class ArticleRepository implements IArticleRepository {
 
     private RuntimeException writeConflict(DataIntegrityViolationException error) {
         if (error instanceof DuplicateKeyException) return SiteException.conflict("该文章地址已被使用");
-        // 分类可能在验证与保存之间被另一个事务移除，外键提供最终一致性。
         if (error.getMostSpecificCause() instanceof java.sql.SQLException sql && sql.getErrorCode() == 1452)
-            return SiteException.conflict("引用的分类或媒体已经变化，请刷新后重试");
+            return SiteException.conflict("引用的媒体已经变化，请刷新后重试");
         return error;
     }
 
@@ -160,7 +181,6 @@ public class ArticleRepository implements IArticleRepository {
         row.setTitle(content.title());
         row.setSummary(content.summary());
         row.setBodyMarkdown(content.bodyMarkdown());
-        row.setCategoryId(content.categoryId());
         row.setCoverMediaId(content.coverMediaId());
         row.setTags(JSON.toJSONString(content.tags()));
         row.setVisibility(content.visibility());
@@ -172,7 +192,7 @@ public class ArticleRepository implements IArticleRepository {
 
     private ManagedArticle toManaged(ArticlePO row) {
         var content = new ArticleContent(row.getSlug(), row.getArticleType(), row.getTitle(), row.getSummary(),
-                row.getBodyMarkdown(), row.getCategoryId(), row.getCoverMediaId(),
+                row.getBodyMarkdown(), row.getCoverMediaId(),
                 JSON.parseArray(row.getTags(), String.class), row.getVisibility(), row.getContentDate(), row.getFeaturedRank());
         List<Long> approvals = row.getScheduledMedia() == null ? List.of()
                 : List.copyOf(JSON.parseArray(row.getScheduledMedia(), Long.class));
@@ -193,7 +213,7 @@ public class ArticleRepository implements IArticleRepository {
     private PublicArticleEntity toPublicArticle(ArticlePO article) {
         return new PublicArticleEntity(
                 article.getId(), article.getSlug(), article.getArticleType(), article.getTitle(),
-                article.getSummary(), article.getBodyMarkdown(), article.getCategoryId(),
+                article.getSummary(), article.getBodyMarkdown(),
                 article.getCoverMediaId(), JSON.parseArray(article.getTags(), String.class),
                 article.getContentDate(), article.getPublishedAt().toInstant(ZoneOffset.UTC));
     }

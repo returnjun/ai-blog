@@ -3,7 +3,7 @@ package daoha.top.trigger.http;
 import daoha.top.api.IReadingMetricsService;
 import daoha.top.api.dto.ReadingMetricsDTO.Activity;
 import daoha.top.api.dto.ReadingMetricsDTO.ArticleStats;
-import daoha.top.api.dto.ReadingMetricsDTO.SiteOnline;
+import daoha.top.api.dto.ReadingMetricsDTO.SiteStats;
 import daoha.top.api.response.Response;
 import daoha.top.domain.analytics.model.valobj.ArticleMetrics;
 import daoha.top.domain.analytics.service.AnalyticsService;
@@ -29,8 +29,9 @@ public class ReadingMetricsController implements IReadingMetricsService {
     }
 
     @Override @GetMapping("/site")
-    public Response<SiteOnline> site() {
-        return new Response<>("0000", "成功", new SiteOnline(analytics.siteOnline()));
+    public Response<SiteStats> site() {
+        var metrics = analytics.siteMetrics();
+        return new Response<>("0000", "成功", new SiteStats(metrics.siteOnline(), metrics.siteVisitors()));
     }
 
     @Override @GetMapping("/articles/{slug}")
@@ -49,7 +50,8 @@ public class ReadingMetricsController implements IReadingMetricsService {
     }
 
     private static Response<ArticleStats> snapshot(ArticleMetrics metrics) {
-        return new Response<>("0000", "成功", new ArticleStats(metrics.viewCount(), metrics.articleOnline(), metrics.siteOnline()));
+        return new Response<>("0000", "成功", new ArticleStats(metrics.viewCount(), metrics.articleOnline(),
+                metrics.siteOnline(), metrics.siteVisitors()));
     }
 
     private static String digest(String id) {

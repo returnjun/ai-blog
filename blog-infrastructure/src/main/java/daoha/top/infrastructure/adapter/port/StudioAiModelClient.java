@@ -68,7 +68,6 @@ public final class StudioAiModelClient implements StudioAiModel {
                     Map.of("offset", INTEGER), List.of("offset")),
             function("search_media","按文件名查站主媒体库中的图片，空字符串列出图片，每页12张，从1开始。",
                     Map.of("query",STRING,"page",INTEGER),List.of("query","page")),
-            function("list_categories","获取文章分类的编号和准确名称。",Map.of(),List.of()),
             function("list_versions","查历史版本，before 为可选的版本上界（不含），每页20条。",
                     Map.of("articleId",INTEGER,"before",INTEGER),List.of("articleId")),
             function("read_attachment", "读取当前会话中的私有文件正文片段；首次 offset=0，继续时用 nextOffset。",
@@ -87,14 +86,14 @@ public final class StudioAiModelClient implements StudioAiModel {
     private static final Map<String,Object> SCOPE = Map.of("type","string","enum",List.of("PUBLIC","PRIVATE"));
     private static final Map<String,Object> TYPE = Map.of("type","string","enum",List.of("TECH","LIFE","DIARY","PAGE"));
     private static final Map<String,Object> METADATA = Map.of("title",STRING,"summary",STRING,"tags",TAGS,
-            "articleType",TYPE,"category",STRING,"contentDate",STRING,"publishedDate",STRING);
+            "articleType",TYPE,"contentDate",STRING,"publishedDate",STRING);
     static final List<Map<String,Object>> EDIT_TOOLS = List.of(
             function("create_draft","拟一篇新的私密草稿。",Map.of("title",STRING,"summary",STRING,"tags",TAGS,
-                    "bodyMarkdown",STRING,"articleType",TYPE,"category",STRING,"contentDate",STRING),
+                    "bodyMarkdown",STRING,"articleType",TYPE,"contentDate",STRING),
                     List.of("title","bodyMarkdown")),
             edit("update_article","修改原文，局部替换用唯一原文 findText 和 replaceWith，整篇改写用 bodyMarkdown。",
                     Map.of("bodyMarkdown",STRING,"findText",STRING,"replaceWith",STRING,"visibility",SCOPE),true),
-            edit("update_article_metadata","只改标题、摘要、标签、类型、分类名称、记录日期或发布日期。",Map.of(),true),
+            edit("update_article_metadata","只改标题、摘要、标签、类型、记录日期或发布日期。",Map.of(),true),
             edit("change_visibility","更改可见性。",Map.of("visibility",SCOPE),false,"visibility"),
             edit("insert_image","将媒体库图片插在唯一原文 afterText 之后，省略位置则追加到末尾。",
                     Map.of("mediaId",INTEGER,"afterText",STRING,"alt",STRING),false,"mediaId"),
@@ -200,8 +199,8 @@ public final class StudioAiModelClient implements StudioAiModel {
                   改旧文先查文章或读取给定 ID，获取当前 version。重名不确定时先询问。局部修改优先逐字定位，
                   全文重写前读完全文，保留未要求改动的段落和图片。只提供要改的字段，不要填 null、空串或默认值。
                   图片可用本轮媒体 ID 或 search_media 查到的 ID，正文格式 ![说明](/media/编号#image)。
-                  记录日期 contentDate 和发布日期 publishedDate 分开，格式 YYYY-MM-DD，北京时间。分类传准确名称，
-                  查 list_categories 核实。历史版本先用 list_versions 查询。所有操作仅针对一个目标。
+                  记录日期 contentDate 和发布日期 publishedDate 分开，格式 YYYY-MM-DD，北京时间。
+                  历史版本先用 list_versions 查询。所有操作仅针对一个目标。
                   """ + "今天是" + java.time.LocalDate.now(java.time.ZoneId.of("Asia/Shanghai")) + "。";
         mode += tools.webAllowed() ? "已授权联网。先调用 search_web，逐条附上所用来源的链接，未查到就如实说明。"
                 : "本轮没有授权联网，如需搜索可提示站主在首行写 /联网 空格加关键词。";
@@ -421,7 +420,6 @@ public final class StudioAiModelClient implements StudioAiModel {
             JSONObject args = object(rawArguments);
             String result = switch (name) {
                 case "search_media" -> tools.searchMedia(query(args),Math.toIntExact(number(args,"page",1)));
-                case "list_categories" -> tools.listCategories();
                 case "list_versions" -> tools.listVersions(number(args,"articleId",1),
                         args.containsKey("before")?Math.toIntExact(number(args,"before",0)):null);
                 case "search_web" -> tools.searchWeb(Boolean.TRUE.equals(args.get("pictures")));

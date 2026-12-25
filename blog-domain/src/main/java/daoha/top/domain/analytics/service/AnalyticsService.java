@@ -9,7 +9,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Isolation;
 import org.springframework.transaction.annotation.Transactional;
 
-/** 同一浏览器对同一文章每半小时可计一次阅读；心跳只更新在线状态。 */
+/** 同一浏览器全站只计一次访客。同篇文章每半小时可计一次阅读，心跳不增加阅读量。 */
 @Service
 public class AnalyticsService {
     private static final int READING_WINDOW_MINUTES = 30;
@@ -27,8 +27,8 @@ public class AnalyticsService {
         return metrics(publicArticle(slug, false));
     }
 
-    public long siteOnline() {
-        return repository.countSiteOnline(ONLINE_WINDOW_SECONDS);
+    public ArticleMetrics siteMetrics() {
+        return repository.siteMetrics(ONLINE_WINDOW_SECONDS);
     }
 
     @Transactional(isolation = Isolation.READ_COMMITTED)
@@ -49,7 +49,7 @@ public class AnalyticsService {
         validateVisitor(visitorKey);
         if (slug == null) {
             repository.markSitePresent(visitorKey);
-            return new ArticleMetrics(0, 0, siteOnline());
+            return siteMetrics();
         }
         long articleId = publicArticle(slug, true);
         repository.markArticlePresent(articleId, visitorKey);

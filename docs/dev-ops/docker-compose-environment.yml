@@ -1,88 +1,53 @@
-# 命令执行 docker-compose -f docker-compose-environment-aliyun.yml up -d
-# docker 代理和使用文档；https://bugstack.cn/md/road-map/docker.html
-version: '3.9'
+# 仅数据库验收可单独启动此文件。正常发布使用 docker-compose-app.yml。
 services:
   mysql:
-    image: mysql:8.0.32
-    container_name: mysql
-    command: --default-authentication-plugin=mysql_native_password
-    restart: always
+    image: ${MYSQL_IMAGE:-mysql:8.0.39}
+    restart: unless-stopped
+    command: ["--character-set-server=utf8mb4", "--collation-server=utf8mb4_0900_as_cs"]
     environment:
       TZ: Asia/Shanghai
-      MYSQL_ROOT_PASSWORD: 123456
-    ports:
-      - "13306:3306"
+      MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD:?请先设置 MySQL 管理密码}
+      MYSQL_DATABASE: personal_site
+      MYSQL_USER: blog
+      MYSQL_PASSWORD: ${PERSONAL_SITE_DB_PASSWORD:?请先设置博客数据库密码}
     volumes:
-      - ./mysql/my.cnf:/etc/mysql/conf.d/mysql.cnf:ro
+      - mysql-data:/var/lib/mysql
       - ./mysql/sql:/opt/personal-site/sql:ro
       - ./mysql/init.sql:/docker-entrypoint-initdb.d/01-personal-site.sql:ro
     healthcheck:
-      test: [ "CMD", "mysqladmin" ,"ping", "-h", "localhost" ]
+      # 只在 TCP 开放且最后一次迁移完成后启动应用。
+      test: ["CMD-SHELL", "MYSQL_PWD=\"$$MYSQL_PASSWORD\" mysql -h127.0.0.1 -u blog -N personal_site -e \"SELECT 1 FROM site_visitor_total WHERE id=1\" | grep -qx 1"]
       interval: 5s
-      timeout: 10s
-      retries: 10
+      timeout: 5s
+      retries: 24
       start_period: 15s
-    networks:
-      - my-network
 
-  # phpmyadmin https://hub.docker.com/_/phpmyadmin
   phpmyadmin:
     image: phpmyadmin:5.2.1
-    container_name: phpmyadmin
-    hostname: phpmyadmin
-    ports:
-      - 8899:80
+    profiles: [db-tools]
+    ports: ["127.0.0.1:8899:80"]
     environment:
-      - PMA_HOST=mysql
-      - PMA_PORT=3306
-      - MYSQL_ROOT_PASSWORD=123456
+      PMA_HOST: mysql
     depends_on:
       mysql:
         condition: service_healthy
-    networks:
-      - my-network
 
-  # Redis
   redis:
     image: redis:6.2
-    container_name: redis
-    restart: always
-    hostname: redis
-    privileged: true
-    ports:
-      - 16379:6379
-    volumes:
-      - ./redis/redis.conf:/usr/local/etc/redis/redis.conf
-    command: redis-server /usr/local/etc/redis/redis.conf
-    networks:
-      - my-network
+    profiles: [redis-tools]
+    ports: ["127.0.0.1:16379:6379"]
     healthcheck:
-      test: [ "CMD", "redis-cli", "ping" ]
-      interval: 10s
-      timeout: 5s
-      retries: 3
+      test: ["CMD", "redis-cli", "ping"]
 
-  # RedisAdmin https://github.com/joeferner/redis-commander
   redis-admin:
     image: spryker/redis-commander:0.8.0
-    container_name: redis-admin
-    hostname: redis-commander
-    restart: always
-    ports:
-      - 8081:8081
+    profiles: [redis-tools]
+    ports: ["127.0.0.1:8081:8081"]
     environment:
-      - REDIS_HOSTS=local:redis:6379
-      - HTTP_USER=admin
-      - HTTP_PASSWORD=admin
-      - LANG=C.UTF-8
-      - LANGUAGE=C.UTF-8
-      - LC_ALL=C.UTF-8
-    networks:
-      - my-network
+      REDIS_HOSTS: local:redis:6379
     depends_on:
       redis:
         condition: service_healthy
 
-networks:
-  my-network:
-    driver: bridge
+volumes:
+  mysql-data:

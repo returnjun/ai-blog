@@ -84,7 +84,7 @@ class StudioAiTaskLeaseIT {
         // Same transaction and fence ordering used by StudioAiService before it writes an article.
         store.finish(work.owner(),work.conversationId(),work.requestId(),work.lease(),"已发布",slug);
         var draft=articles.create(work.owner(),new ArticleContent(slug,work.articleType(),"处理权测试","摘要",
-                "正文",null,null,List.of(),"PUBLIC",null,null));
+                "正文",null,List.of(),"PUBLIC",null,null));
         articles.transition(work.owner(),draft.id(),draft.version(),PublicationAction.PUBLISH);
     }
 

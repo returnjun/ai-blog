@@ -1,20 +1,7 @@
-CONTAINER_NAME=blog
-IMAGE_NAME=system/blog:1.0
-PORT=8091
-
-echo "容器部署开始 ${CONTAINER_NAME}"
-
-# 停止容器
-docker stop ${CONTAINER_NAME}
-
-# 删除容器
-docker rm ${CONTAINER_NAME}
-
-# 启动容器
-docker run --name ${CONTAINER_NAME} \
--p ${PORT}:${PORT} \
--d ${IMAGE_NAME}
-
-echo "容器部署成功 ${CONTAINER_NAME}"
-
-docker logs -f ${CONTAINER_NAME}
+#!/bin/sh
+set -eu
+cd "$(dirname "$0")/.."
+# 仅检查和启动当前 Compose 项目，失败时保留容器日志用于排查。
+docker compose -f docker-compose-app.yml config --quiet
+docker compose -f docker-compose-app.yml up --build -d --wait --wait-timeout 240
+docker compose -f docker-compose-app.yml ps

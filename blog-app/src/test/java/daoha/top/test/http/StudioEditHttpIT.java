@@ -42,7 +42,7 @@ class StudioEditHttpIT {
     private String url(JsonNode preview) { return BASE+"/"+preview.path("ticket").path("id").asLong(); }
     private long published(long owner) {
         var content=new ArticleContent("check-"+UUID.randomUUID(),"LIFE","原稿","摘要","第一段\n\n第二段",
-                null,null,List.of("北京"),"PUBLIC",LocalDate.of(2025,5,5),7);
+                null,List.of("北京"),"PUBLIC",LocalDate.of(2025,5,5),7);
         var draft=articles.create(owner,content);
         return articles.transition(owner,draft.id(),draft.version(),PublicationAction.PUBLISH).id();
     }
@@ -82,7 +82,10 @@ class StudioEditHttpIT {
                 var old=articles.detail(author.id(),id);
                 var input=Map.of("articleId",id,"version",old.version(),"publishedDate","2024-07-20","tags",List.of("技术","技术"));
                 preview(other,"update_article_metadata",input,404);
+                preview(author,"update_article_metadata",Map.of("articleId",id,"version",old.version(),"category","","title","不应修改"),400);
                 var p=preview(author,"update_article_metadata",input,200);
+                assertFalse(p.path("before").has("categoryId"));
+                assertFalse(p.path("after").has("categoryId"));
                 assertEquals(old.publishedAt(),articles.detail(author.id(),id).publishedAt());
                 post(author,url(p)+"/apply",Map.of("version",old.version()),200);
                 var changed=articles.detail(author.id(),id);
@@ -92,7 +95,13 @@ class StudioEditHttpIT {
                 assertEquals(old.content().featuredRank(),changed.content().featuredRank());
                 assertEquals(List.of("技术"),changed.content().tags());
                 assertEquals(LocalDate.of(2024,7,20),changed.publishedAt().atZone(ZoneId.of("Asia/Shanghai")).toLocalDate());
+                // 旧版保存的快照仍可恢复，已移除的属性不再出现在预览或新稿内。
+                assertEquals(1,db.update("""
+                        UPDATE article_revision SET snapshot=JSON_SET(snapshot,'$.content.categoryId',1)
+                        WHERE article_id=? AND version=? AND JSON_CONTAINS_PATH(snapshot,'one','$.content.categoryId')=0
+                        """,id,old.version()));
                 var restore=preview(author,"restore_article",Map.of("articleId",id,"version",changed.version(),"restoreVersion",old.version()),200);
+                assertFalse(restore.path("after").has("categoryId"));
                 post(author,url(restore)+"/apply",Map.of("version",changed.version()),200);
                 var restored=articles.detail(author.id(),id);
                 assertEquals(old.content(),restored.content());
@@ -100,6 +109,27 @@ class StudioEditHttpIT {
                 assertEquals(old.version()+2,restored.version());
                 assertEquals("PUBLISHED",restored.status());
                 assertEquals(2,db.queryForObject("SELECT COUNT(*) FROM article_revision WHERE article_id=?",Integer.class,id));
+            } finally { remove(author.id()); }
+        }
+    }
+
+    @Test void legacyReviewWithOnlyRemovedFieldsCannotCreateAnEmptyRevision() {
+        try(var author=AdminHttpFixture.create(admins,http)) {
+            long id=published(author.id());
+            try {
+                var original=articles.detail(author.id(),id);
+                var change=preview(author,"update_article_metadata",
+                        Map.of("articleId",id,"version",original.version(),"title","改后"),200);
+                assertEquals(1,db.update("""
+                        UPDATE studio_article_review
+                        SET proposed=JSON_SET(proposed,'$.content.title',?,'$.content.categoryId',1)
+                        WHERE owner_id=? AND id=? AND state='PENDING'
+                        """,original.content().title(),author.id(),change.at("/ticket/id").asLong()));
+                post(author,url(change)+"/apply",Map.of("version",original.version()),400);
+                assertEquals(original,articles.detail(author.id(),id));
+                assertEquals(0,db.queryForObject("SELECT COUNT(*) FROM article_revision WHERE article_id=?",Integer.class,id));
+                var dismissed=http.exchange(url(change),HttpMethod.DELETE,new HttpEntity<>(author.headers()),JsonNode.class);
+                assertEquals(200,dismissed.getStatusCode().value());
             } finally { remove(author.id()); }
         }
     }
@@ -136,7 +166,7 @@ class StudioEditHttpIT {
             try {
                 String body = "![外链](https://cdn.example.org/media/"+photo+")\n\n![外链](https://example.org/media/999999999.jpg)";
                 var draft = articles.create(owner,new ArticleContent("qa-"+UUID.randomUUID(),"LIFE","原稿",null,
-                        body,null,cover,List.of(),"PUBLIC",null,null));
+                        body,cover,List.of(),"PUBLIC",null,null));
                 var path = "/api/v1/admin/articles/"+draft.id();
                 var publish = path+"/publish";
                 post(author,publish,Map.of("version",draft.version()),400);

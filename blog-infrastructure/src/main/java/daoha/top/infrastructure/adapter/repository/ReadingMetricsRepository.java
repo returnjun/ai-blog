@@ -3,6 +3,7 @@ package daoha.top.infrastructure.adapter.repository;
 import daoha.top.domain.analytics.adapter.repository.IReadingMetricsRepository;
 import daoha.top.domain.analytics.model.valobj.ArticleMetrics;
 import daoha.top.infrastructure.dao.IReadingMetricsDao;
+import daoha.top.infrastructure.dao.po.ArticleMetricsPO;
 import java.util.Optional;
 import org.springframework.stereotype.Repository;
 
@@ -38,17 +39,24 @@ public class ReadingMetricsRepository implements IReadingMetricsRepository {
     @Override
     public void markSitePresent(String visitorKey) {
         dao.markSitePresent(visitorKey);
+        // 首次写入摘要的事务才增加总数。并发标签、重试和过期后回访均复用同一主键。
+        if (dao.registerVisitor(visitorKey) == 1 && dao.incrementVisitors() != 1) {
+            throw new IllegalStateException("全站访客统计尚未初始化");
+        }
     }
 
     @Override
     public ArticleMetrics metrics(long articleId, int activeSeconds) {
-        var row = dao.metrics(articleId, activeSeconds);
-        return new ArticleMetrics(row.viewCount(), row.articleOnline(), row.siteOnline());
+        return snapshot(dao.metrics(articleId, activeSeconds));
     }
 
     @Override
-    public long countSiteOnline(int activeSeconds) {
-        return dao.countSiteOnline(activeSeconds);
+    public ArticleMetrics siteMetrics(int activeSeconds) {
+        return snapshot(dao.siteMetrics(activeSeconds));
+    }
+
+    private static ArticleMetrics snapshot(ArticleMetricsPO row) {
+        return new ArticleMetrics(row.viewCount(), row.articleOnline(), row.siteOnline(), row.siteVisitors());
     }
 
     @Override

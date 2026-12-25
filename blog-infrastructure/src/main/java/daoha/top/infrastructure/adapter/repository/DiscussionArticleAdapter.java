@@ -1,6 +1,7 @@
 package daoha.top.infrastructure.adapter.repository;
 
 import daoha.top.domain.discussion.adapter.port.IDiscussionArticlePort;
+import daoha.top.domain.content.model.valobj.ArticleContent;
 import daoha.top.domain.content.model.valobj.ContentSlug;
 import daoha.top.infrastructure.dao.IArticleCommentDao;
 import daoha.top.types.exception.SiteException;
@@ -22,7 +23,8 @@ public class DiscussionArticleAdapter implements IDiscussionArticlePort {
     }
 
     private Optional<Topic> topic(IArticleCommentDao.ArticleGate row) {
-        return Optional.ofNullable(row).map(gate -> new Topic(gate.id(), gate.open()));
+        return Optional.ofNullable(row).map(gate ->
+                new Topic(gate.id(), gate.open(), ArticleContent.supportsComments(gate.slug())));
     }
 
     private Optional<Topic> publicTopic(String slug, boolean lock) {

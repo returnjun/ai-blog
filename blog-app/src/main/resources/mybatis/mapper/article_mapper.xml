@@ -6,7 +6,6 @@
         <result column="owner_id" property="ownerId"/>
         <result column="slug" property="slug"/>
         <result column="article_type" property="articleType"/>
-        <result column="category_id" property="categoryId"/>
         <result column="title" property="title"/>
         <result column="summary" property="summary"/>
         <result column="body_markdown" property="bodyMarkdown"/>
@@ -28,7 +27,7 @@
     </resultMap>
 
     <sql id="columns">
-        id, owner_id, slug, article_type, category_id, title, summary, body_markdown,
+        id, owner_id, slug, article_type, title, summary, body_markdown,
         cover_media_id, tags, visibility, status, content_date, published_at,
         featured_rank, version, deleted_at, created_at, updated_at
     </sql>
@@ -36,11 +35,11 @@
     <!-- 忽略调用方传入的生命周期字段，首次写入一定是未发布草稿。 -->
     <insert id="insertDraft" parameterType="daoha.top.infrastructure.dao.po.ArticlePO"
             useGeneratedKeys="true" keyProperty="id">
-        INSERT INTO article (owner_id, slug, article_type, category_id, title, summary, body_markdown,
-                             cover_media_id, tags, visibility, content_date, draft_published_at, featured_rank)
-        VALUES (#{ownerId}, #{slug}, #{articleType}, #{categoryId}, COALESCE(#{title}, ''), #{summary},
+        INSERT INTO article (owner_id, slug, article_type, title, summary, body_markdown,
+                             cover_media_id, tags, visibility, content_date, draft_published_at, featured_rank, comments_open)
+        VALUES (#{ownerId}, #{slug}, #{articleType}, COALESCE(#{title}, ''), #{summary},
                 COALESCE(#{bodyMarkdown}, ''), #{coverMediaId}, COALESCE(#{tags}, JSON_ARRAY()),
-                COALESCE(#{visibility}, 'PRIVATE'), #{contentDate}, #{draftPublishedAt,jdbcType=TIMESTAMP}, #{featuredRank})
+                COALESCE(#{visibility}, 'PRIVATE'), #{contentDate}, #{draftPublishedAt,jdbcType=TIMESTAMP}, #{featuredRank}, #{initialCommentsOpen})
     </insert>
 
     <sql id="ownedColumns">
@@ -49,6 +48,10 @@
 
     <select id="findOwnedById" resultMap="ArticleMap">
         SELECT <include refid="ownedColumns"/> FROM article WHERE owner_id = #{ownerId} AND id = #{id}
+    </select>
+
+    <select id="findOwnedBySlug" resultMap="ArticleMap">
+        SELECT <include refid="ownedColumns"/> FROM article WHERE owner_id = #{ownerId} AND slug = #{slug}
     </select>
 
     <sql id="ownedFilter">
@@ -93,7 +96,6 @@
             <when test="filter != null and filter.articleType != null">AND article_type = #{filter.articleType}</when>
             <otherwise>AND article_type != 'PAGE'</otherwise>
         </choose>
-        <if test="filter != null and filter.categoryId != null">AND category_id = #{filter.categoryId}</if>
         <if test="filter != null and filter.tag != null">
             AND JSON_CONTAINS(tags, JSON_QUOTE(#{filter.tag}))
         </if>
@@ -116,7 +118,7 @@
 
     <!-- 即使按正文关键词检索，也只向列表调用者传输这些列。 -->
     <select id="listPublicSummaries" resultMap="ArticleMap">
-        SELECT id, slug, article_type, title, summary, category_id, cover_media_id, tags, content_date, published_at
+        SELECT id, slug, article_type, title, summary, cover_media_id, tags, content_date, published_at
         <include refid="publicPage"/>
     </select>
 
@@ -130,9 +132,9 @@
         ORDER BY featured_rank, published_at DESC, id DESC LIMIT #{limit}
     </select>
 
-    <!-- 可空编辑字段按传入值完整替换，允许清空分类、摘要、封面、日期和精选排名。 -->
+    <!-- 可空编辑字段按传入值完整替换，允许清空摘要、封面、日期和精选排名。 -->
     <sql id="contentFields">
-        slug = #{slug}, article_type = #{articleType}, category_id = #{categoryId}, title = #{title},
+        slug = #{slug}, article_type = #{articleType}, title = #{title},
         summary = #{summary}, body_markdown = #{bodyMarkdown}, cover_media_id = #{coverMediaId},
         tags = #{tags}, visibility = #{visibility}, content_date = #{contentDate}, featured_rank = #{featuredRank}
     </sql>

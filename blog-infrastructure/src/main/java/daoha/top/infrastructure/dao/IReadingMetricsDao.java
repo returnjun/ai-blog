@@ -13,8 +13,10 @@ public interface IReadingMetricsDao {
                     @Param("minutes") int minutes);
     void incrementViews(@Param("articleId") long articleId);
     void markSitePresent(@Param("visitorKey") String visitorKey);
+    int registerVisitor(@Param("visitorKey") String visitorKey);
+    int incrementVisitors();
     ArticleMetricsPO metrics(@Param("articleId") long articleId, @Param("seconds") int seconds);
-    long countSiteOnline(@Param("seconds") int seconds);
+    ArticleMetricsPO siteMetrics(@Param("seconds") int seconds);
     int purgeReadWindows(@Param("minutes") int minutes, @Param("seconds") int seconds,
                          @Param("batchSize") int batchSize);
     int purgePresence(@Param("seconds") int seconds, @Param("batchSize") int batchSize);

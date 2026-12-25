@@ -231,7 +231,7 @@ class StudioAiStoreIT {
     }
 
     private void publish(long owner, String slug) {
-        var content = new ArticleContent(slug, "TECH", "事务验收", null, "文章正文", null, null,
+        var content = new ArticleContent(slug, "TECH", "事务验收", null, "文章正文", null,
                 List.of(), "PUBLIC", null, null);
         var draft = articles.create(owner, content);
         articles.transition(owner, draft.id(), draft.version(), PublicationAction.PUBLISH);
@@ -245,7 +245,7 @@ class StudioAiStoreIT {
             long owner = author.id();
             try {
                 var draft = articles.create(owner, new ArticleContent(marker, "DIARY", "私密手记", null,
-                        body, null, null, List.of("笔记"), "PRIVATE", null, null));
+                        body, null, List.of("笔记"), "PRIVATE", null, null));
                 articles.transition(owner, draft.id(), draft.version(), PublicationAction.TRASH);
                 jdbc.update("INSERT INTO project (owner_id,slug,name,body_markdown,repository_url,status) "
                         + "VALUES (?,?,?,?,?,'PUBLISHED')", owner, marker, "作品笔记", body, "/projects/" + marker);
@@ -254,8 +254,12 @@ class StudioAiStoreIT {
                 assertEquals(1, hits.size());
                 assertTrue(hits.get(0).path("inTrash").asBoolean());
                 assertEquals("PRIVATE", hits.get(0).path("visibility").asText());
+                assertEquals("DIARY", hits.get(0).path("articleType").asText());
+                assertEquals("笔记", hits.get(0).at("/tags/0").asText());
+                assertFalse(hits.get(0).has("categoryId"));
                 assertFalse(hits.get(0).has("publicUrl"));
                 var first = json.readTree(store.readArticle(owner, draft.id(), 0));
+                assertFalse(first.has("categoryId"));
                 assertTrue(first.path("bodyMarkdown").asText().endsWith("🌞"));
                 assertEquals(4000, first.path("nextOffset").asInt());
                 var end = json.readTree(store.readArticle(owner, draft.id(), 4000));

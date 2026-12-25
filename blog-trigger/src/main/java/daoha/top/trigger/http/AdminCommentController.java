@@ -8,7 +8,7 @@ import daoha.top.domain.discussion.service.CommentService;
 import org.springframework.web.bind.annotation.*;
 import static daoha.top.trigger.http.CommentResponses.success;
 
-/** 审核归属取自站主会话，站主只能管理自己文章下的讨论。 */
+/** 站主只能管理自己文章下的评论。 */
 @RestController
 @RequestMapping("/api/v1/admin")
 public class AdminCommentController implements IAdminCommentService {
@@ -21,16 +21,16 @@ public class AdminCommentController implements IAdminCommentService {
     }
 
     @Override @GetMapping("/comments")
-    public Response<PageDTO<ArticleCommentDTO>> list(@RequestParam(name = "status", defaultValue = "PENDING") String status,
+    public Response<PageDTO<ArticleCommentDTO>> list(
             @RequestParam(name = "page", defaultValue = "1") int page,
             @RequestParam(name = "pageSize", defaultValue = "20") int pageSize) {
-        var result = comments.moderationQueue(session.currentId(), status, page, pageSize);
-        return success(new PageDTO<>(result.items().stream().map(CommentResponses::dto).toList(), result.total()));
+        var result = comments.ownerPage(session.currentId(), page, pageSize);
+        return success(new PageDTO<>(result.items().stream().map(item -> CommentResponses.dto(item, null)).toList(), result.total()));
     }
 
-    @Override @PutMapping("/comments/{id}/status")
-    public Response<Void> moderate(@PathVariable("id") long id, @RequestBody ArticleCommentDTO.Moderation input) {
-        comments.moderate(session.currentId(), id, input.status());
+    @Override @DeleteMapping("/comments/{id}")
+    public Response<Void> delete(@PathVariable("id") long id) {
+        comments.deleteByOwner(session.currentId(), id);
         return success(null);
     }
 

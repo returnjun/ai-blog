@@ -158,18 +158,24 @@ public class MediaLibraryService {
     }
 
     private MediaAsset changeVisibility(long owner, long id, String visibility, boolean manual) {
-        if (!"PUBLIC".equals(visibility) && !"PRIVATE".equals(visibility)) throw SiteException.invalid("访问范围无效");
         return transactions.execute(s -> {
             MediaAsset current = assets.lock(owner,id);
             if (current == null) throw SiteException.notFound("媒体不存在");
             if (!current.ready()) throw SiteException.conflict("文件尚不可用");
-            // 收回公开权限时，同时收回之前定时发布时给过的授权。与发布采用相同的媒体、文章锁顺序。
-            if (manual && "PRIVATE".equals(visibility)) assets.revokeScheduledDisclosure(owner, id);
-            if (visibility.equals(current.visibility())) return current;
-            if (!assets.visibility(owner,id,visibility)) throw SiteException.conflict("媒体状态已变化，请重新确认");
+            if (!applyVisibility(current, visibility)) return current;
             if (manual) activity.record(owner, "MEDIA_VISIBILITY", id);
             return assets.owned(owner,id);
         });
+    }
+
+    /** 在持有媒体行锁的事务中执行。明确转私密时，即使文件尚未公开也需撤销定时授权。 */
+    boolean applyVisibility(MediaAsset current, String visibility) {
+        if (!"PUBLIC".equals(visibility) && !"PRIVATE".equals(visibility)) throw SiteException.invalid("访问范围无效");
+        if ("PRIVATE".equals(visibility)) assets.revokeScheduledDisclosure(current.ownerId(), current.id());
+        if (visibility.equals(current.visibility())) return false;
+        if (!assets.visibility(current.ownerId(), current.id(), visibility))
+            throw SiteException.conflict("媒体状态已变化，请重新确认");
+        return true;
     }
 
     public record Download(MediaAsset asset, InputStream stream) {}

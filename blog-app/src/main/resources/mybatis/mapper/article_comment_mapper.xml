@@ -5,15 +5,16 @@
         <constructor>
             <idArg column="id" javaType="_long"/>
             <arg column="accepting" javaType="_boolean"/>
+            <arg column="slug" javaType="java.lang.String"/>
         </constructor>
     </resultMap>
     <select id="publicGate" resultMap="gate">
-        SELECT id, comments_open AS accepting FROM article
+        SELECT id, comments_open AS accepting, slug FROM article
         WHERE slug = #{slug} AND <include refid="daoha.top.infrastructure.dao.IArticleDao.publicVisibility"/>
         <if test="lock">FOR SHARE</if>
     </select>
     <select id="ownedGate" resultMap="gate">
-        SELECT id, comments_open AS accepting FROM article
+        SELECT id, comments_open AS accepting, slug FROM article
         WHERE id = #{id} AND owner_id = #{ownerId} AND deleted_at IS NULL
     </select>
     <update id="configure">
@@ -26,6 +27,7 @@
         <result column="article_id" property="articleId"/>
         <result column="article_title" property="articleTitle"/>
         <result column="article_slug" property="articleSlug"/>
+        <result column="reader_id" property="readerId"/>
         <result column="nickname" property="nickname"/>
         <result column="body" property="body"/>
         <result column="status" property="status"/>
@@ -33,17 +35,17 @@
     </resultMap>
     <sql id="columns">
         c.id, c.article_id, a.title AS article_title, a.slug AS article_slug,
-        r.nickname, c.body, c.status, c.created_at
+        c.reader_id, r.nickname, c.body, c.status, c.created_at
     </sql>
     <sql id="joined">
         FROM article_comment c JOIN article a ON a.id = c.article_id JOIN reader_account r ON r.id = c.reader_id
     </sql>
     <sql id="scopeFilter">
         <where>
+            c.status = 'PUBLISHED'
             <if test="scope.articleId != null">AND c.article_id = #{scope.articleId}</if>
             <if test="scope.ownerId != null">AND a.owner_id = #{scope.ownerId}</if>
-            <if test="scope.readerId != null">AND c.reader_id = #{scope.readerId} AND c.status != 'WITHDRAWN'</if>
-            <if test="scope.status != null">AND c.status = #{scope.status}</if>
+            <if test="scope.readerId != null">AND c.reader_id = #{scope.readerId}</if>
         </where>
     </sql>
     <select id="list" resultMap="comment">
@@ -60,22 +62,19 @@
         SELECT COUNT(*) FROM article_comment WHERE reader_id = #{readerId}
         AND created_at > UTC_TIMESTAMP(6) - INTERVAL 1 MINUTE
     </select>
-    <insert id="insertPending" useGeneratedKeys="true" keyProperty="id">
-        INSERT INTO article_comment (article_id, reader_id, body, status) VALUES (#{articleId}, #{readerId}, #{body}, 'PENDING')
+    <insert id="publish" useGeneratedKeys="true" keyProperty="id">
+        INSERT INTO article_comment (article_id, reader_id, body, status) VALUES (#{articleId}, #{readerId}, #{body}, 'PUBLISHED')
     </insert>
     <select id="findById" resultMap="comment">
         SELECT <include refid="columns"/> <include refid="joined"/> WHERE c.id = #{id}
     </select>
     <update id="withdraw">
         UPDATE article_comment SET status = 'WITHDRAWN', updated_at = UTC_TIMESTAMP(6)
-        WHERE id = #{id} AND reader_id = #{readerId} AND status != 'WITHDRAWN'
+        WHERE id = #{id} AND reader_id = #{readerId} AND status = 'PUBLISHED'
     </update>
-    <select id="lockForModeration" resultType="string">
-        SELECT c.status FROM article_comment c JOIN article a ON a.id = c.article_id
-        WHERE c.id = #{id} AND a.owner_id = #{ownerId} FOR UPDATE
-    </select>
-    <update id="setStatus">
-        UPDATE article_comment SET status = #{target}, updated_at = UTC_TIMESTAMP(6)
-        WHERE id = #{id} AND status = #{expected}
+    <update id="deleteByOwner">
+        UPDATE article_comment c JOIN article a ON a.id = c.article_id
+        SET c.status = 'DELETED', c.updated_at = UTC_TIMESTAMP(6)
+        WHERE c.id = #{id} AND a.owner_id = #{ownerId} AND c.status = 'PUBLISHED'
     </update>
 </mapper>

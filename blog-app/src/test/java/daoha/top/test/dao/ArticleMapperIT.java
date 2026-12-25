@@ -96,15 +96,12 @@ class ArticleMapperIT extends MapperIntegrationSupport {
     void publicSearchArchiveAndFeaturesUseTheSameVisibilityRules() {
         IArticleDao articles = mapper(IArticleDao.class);
         String marker = "it-" + UUID.randomUUID();
-        jdbc().update("INSERT INTO category (name, slug) VALUES (?, ?)", marker, marker);
-        Long category = jdbc().queryForObject("SELECT id FROM category WHERE slug = ?", Long.class, marker);
         jdbc().update("INSERT INTO media_asset (owner_id, object_key, original_name, mime_type, status, visibility) "
                 + "VALUES (?, ?, 'cover.jpg', 'image/jpeg', 'READY', 'PUBLIC')", ownerId(), marker);
         Long cover = jdbc().queryForObject("SELECT id FROM media_asset WHERE owner_id = ? AND object_key = ?",
                 Long.class, ownerId(), marker);
 
         ArticlePO tech = newDraft(articles, "TECH", "PUBLIC");
-        tech.setCategoryId(category);
         tech.setCoverMediaId(cover);
         tech.setContentDate(LocalDate.of(2026, 11, 25));
         tech.setTitle("索引");
@@ -115,7 +112,6 @@ class ArticleMapperIT extends MapperIntegrationSupport {
         assertEquals(1, articles.saveEdits(tech));
         assertEquals(1, articles.publish(ownerId(), tech.getId(), 1));
         ArticlePO found = articles.findPublicBySlug(tech.getSlug());
-        assertEquals(category, found.getCategoryId());
         assertEquals(cover, found.getCoverMediaId());
         assertEquals(tech.getContentDate(), found.getContentDate());
         assertEquals(tech.getBodyMarkdown(), found.getBodyMarkdown());
@@ -139,31 +135,29 @@ class ArticleMapperIT extends MapperIntegrationSupport {
         }
 
         LocalDateTime first = found.getPublishedAt();
-        PublicFilter archive = new PublicFilter("TECH", category, "Java", marker, first, first.plusSeconds(1));
+        PublicFilter archive = new PublicFilter("TECH", "Java", marker, first, first.plusSeconds(1));
         assertEquals(1, articles.countPublic(archive));
         assertEquals(tech.getId(), articles.listPublic(archive, 0, 1).get(0).getId());
         ArticlePO summaryOnly = articles.listPublicSummaries(archive, 0, 1).get(0);
         assertEquals(tech.getSummary(), summaryOnly.getSummary());
         assertNull(summaryOnly.getBodyMarkdown(), "摘要投影不从数据库取回 LONGTEXT 正文");
         assertTrue(articles.listPublic(archive, 1, 1).isEmpty());
-        assertEquals(0, articles.countPublic(new PublicFilter("TECH", category, "Jav", null, null, null)));
-        assertEquals(0, articles.countPublic(new PublicFilter(null, category, null, null, null, first)));
-        assertEquals(1, articles.countPublic(new PublicFilter(null, category, null, "%_", null, null)));
-        assertEquals(1, articles.countPublic(new PublicFilter(null, null, "Java", marker, null, null)));
-        assertEquals(1, articles.countPublic(new PublicFilter("PAGE", null, "Java", marker, null, null)));
+        assertEquals(0, articles.countPublic(new PublicFilter("TECH", "Jav", marker, null, null)));
+        assertEquals(0, articles.countPublic(new PublicFilter(null, null, marker, null, first)));
+        assertEquals(1, articles.countPublic(new PublicFilter(null, null, marker + " 以及字面字符 %_", null, null)));
+        assertEquals(1, articles.countPublic(new PublicFilter(null, "Java", marker, null, null)));
+        assertEquals(1, articles.countPublic(new PublicFilter("PAGE", "Java", marker, null, null)));
         List<ArticlePO> featured = articles.listPublicFeatured(100);
         assertTrue(featured.stream().anyMatch(row -> row.getId().equals(tech.getId())));
         assertFalse(featured.stream().anyMatch(row -> marker.equals(row.getTitle())));
 
-        // 显式保存允许清空封面、分类、精选和摘要，避免动态 SQL 忽略 null。
+        // 显式保存允许清空封面、精选和摘要，避免动态 SQL 忽略 null。
         found.setCoverMediaId(null);
-        found.setCategoryId(null);
         found.setFeaturedRank(null);
         found.setSummary(null);
         assertEquals(1, articles.saveEdits(found));
         ArticlePO cleared = articles.findPublicById(tech.getId());
         assertNull(cleared.getCoverMediaId());
-        assertNull(cleared.getCategoryId());
         assertNull(cleared.getFeaturedRank());
         assertNull(cleared.getSummary());
     }

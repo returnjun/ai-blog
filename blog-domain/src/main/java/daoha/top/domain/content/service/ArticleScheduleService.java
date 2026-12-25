@@ -4,7 +4,6 @@ import daoha.top.domain.activity.service.StudioActivityService;
 import daoha.top.domain.content.adapter.repository.IArticleHistory;
 import daoha.top.domain.content.adapter.repository.IArticleRepository;
 import daoha.top.domain.content.adapter.repository.IArticleRepository.DueArticle;
-import daoha.top.domain.content.adapter.repository.ICategoryRepository;
 import daoha.top.domain.content.model.entity.ManagedArticle;
 import daoha.top.domain.content.model.valobj.ArticleContent;
 import daoha.top.domain.content.model.valobj.PublicationTimeChange;
@@ -21,15 +20,13 @@ import java.util.List;
 public class ArticleScheduleService {
     private final IArticleRepository articles;
     private final IArticleHistory history;
-    private final ICategoryRepository categories;
     private final PublicationRuleFactory publication;
     private final StudioActivityService activity;
 
-    public ArticleScheduleService(IArticleRepository articles, IArticleHistory history, ICategoryRepository categories,
+    public ArticleScheduleService(IArticleRepository articles, IArticleHistory history,
                                   PublicationRuleFactory publication, StudioActivityService activity) {
         this.articles = articles;
         this.history = history;
-        this.categories = categories;
         this.publication = publication;
         this.activity = activity;
     }
@@ -43,9 +40,9 @@ public class ArticleScheduleService {
             old.requireVersion(version);
             old.requireEditable(false);
         }
-        var content = input.validated(old == null);
+        var content = old == null ? input.validated(true) : input.validatedReplacementOf(old.content());
         var approved = publicMedia == null ? List.<Long>of() : publicMedia;
-        validate(owner, content, approved, Disclosure.PLAN);
+        publication.forWrite(owner, content, true, approved, Disclosure.PLAN).check();
         long articleId = old == null ? articles.createDraft(owner, content, null) : old.id();
         int expected = old == null ? 0 : old.version();
         if (!articles.schedule(owner, articleId, expected, content, at, approved))
@@ -78,7 +75,7 @@ public class ArticleScheduleService {
         var article = articles.findOwned(task.owner(), task.id()).orElse(null);
         if (article == null || article.version() != task.version() || article.scheduledAt() == null
                 || article.deletedAt() != null || article.scheduleFailed()) return;
-        validate(task.owner(), article.content(), article.scheduledMedia(), Disclosure.DUE);
+        publication.forWrite(task.owner(), article.content(), true, article.scheduledMedia(), Disclosure.DUE).check();
         if (!articles.publishDue(task.owner(), task.id(), task.version()))
             throw SiteException.conflict("定时发布已变化");
         activity.record(task.owner(), "ARTICLE_PUBLISH", task.id());
@@ -87,13 +84,6 @@ public class ArticleScheduleService {
     @Transactional
     public void markFailed(DueArticle task) {
         articles.failSchedule(task.owner(), task.id(), task.version());
-    }
-
-    private void validate(long owner, ArticleContent content, List<Long> approved, Disclosure phase) {
-        publication.forWrite(owner, content, true, approved, phase, () -> {
-            if (content.categoryId() != null && categories.find(content.categoryId()).isEmpty())
-                throw SiteException.invalid("所选分类不存在");
-        }).check();
     }
 
     private ManagedArticle owned(long owner, long id) {

@@ -10,17 +10,173 @@ servers:
 tags:
   - name: 阅读统计
   - name: 读者账号
+  - name: 未来的一封信
   - name: 文章评论
   - name: 做个大决定
   - name: 身份与会话
   - name: AI 写作助手
   - name: 站点设置
   - name: 文章
-  - name: 分类
   - name: 作品
   - name: 工具
   - name: 媒体
+  - name: 相册
+  - name: 创作足迹
 paths:
+  /api/v1/activity:
+    get:
+      operationId: getPublicActivity
+      tags: [创作足迹]
+      summary: 首页近 30 天每日操作次数
+      description: 北京时间含今天在内，汇总所有启用站主已发生的操作，包括私密内容的操作。只提供计数，不返回站主身份、具体时刻、操作类型、资源编号或内容。
+      security: []
+      responses:
+        '200': {$ref: '#/components/responses/OkPublicActivity'}
+  /api/v1/admin/activity:
+    get:
+      operationId: getStudioActivity
+      tags: [创作足迹]
+      summary: 查看本人按日期和操作类型汇总的创作足迹
+      description: 按北京时间统计，默认含今天在内的近 365 天。指定自然年时统计当年，当年未结束则截至今天。
+      security: [{adminSession: []}]
+      parameters:
+        - {name: year, in: query, description: 不晚于当前年份, schema: {type: integer, minimum: 1001}}
+      responses:
+        '200': {$ref: '#/components/responses/OkStudioActivity'}
+        '400': {$ref: '#/components/responses/Error400'}
+        '401': {$ref: '#/components/responses/Error401'}
+        '403': {$ref: '#/components/responses/Error403'}
+  /api/v1/albums:
+    get:
+      operationId: listPublicAlbums
+      tags: [相册]
+      summary: 列出所有公开相册
+      security: []
+      responses:
+        '200': {$ref: '#/components/responses/OkAlbumList'}
+  /api/v1/albums/{id}:
+    get:
+      operationId: getPublicAlbum
+      tags: [相册]
+      summary: 查看公开相册及所有照片说明
+      description: 仅返回 PUBLIC 相册，私密或不存在时返回 404。
+      security: []
+      parameters:
+        - {$ref: '#/components/parameters/Id'}
+      responses:
+        '200': {$ref: '#/components/responses/OkAlbumDetail'}
+        '400': {$ref: '#/components/responses/Error400'}
+        '404': {$ref: '#/components/responses/Error404'}
+  /api/v1/albums/{id}/photos/{mediaId}:
+    get:
+      operationId: getPublicAlbumPhoto
+      tags: [相册]
+      summary: 获取相册照片或封面的原始图片
+      description: 校验该相册当前公开、照片仍在册且媒体已就绪。照片移出、相册转私密或删除后返回 404。授权仅适用于这个相册地址，原文件 /media/{id} 的可见性独立。
+      security: []
+      parameters:
+        - {$ref: '#/components/parameters/Id'}
+        - {name: mediaId, in: path, required: true, schema: {type: integer, format: int64, minimum: 1}}
+      responses:
+        '200':
+          description: 可内联显示的图片字节。
+          content:
+            image/jpeg: {schema: {type: string, format: binary}}
+            image/png: {schema: {type: string, format: binary}}
+            image/webp: {schema: {type: string, format: binary}}
+            image/gif: {schema: {type: string, format: binary}}
+        '400': {$ref: '#/components/responses/Error400'}
+        '404': {$ref: '#/components/responses/Error404'}
+        '409': {$ref: '#/components/responses/Error409'}
+  /api/v1/admin/albums:
+    get:
+      operationId: listAdminAlbums
+      tags: [相册]
+      summary: 列出站主本人的公开及私密相册
+      security: [{adminSession: []}]
+      responses:
+        '200': {$ref: '#/components/responses/OkAlbumList'}
+        '401': {$ref: '#/components/responses/Error401'}
+        '403': {$ref: '#/components/responses/Error403'}
+    post:
+      operationId: createAlbum
+      tags: [相册]
+      summary: 新建相册
+      description: 图片先通过 POST /api/v1/admin/media 上传。新建时 version 可省略或填 0，公开相册需确认全部照片。
+      security: [{adminSession: []}]
+      parameters:
+        - {$ref: '#/components/parameters/WriteHeader'}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              allOf:
+                - {$ref: '#/components/schemas/AlbumInput'}
+                - type: object
+                  properties:
+                    version: {type: integer, format: int64, enum: [0]}
+      responses:
+        '200': {$ref: '#/components/responses/OkAlbumDetail'}
+        '400': {$ref: '#/components/responses/Error400'}
+        '401': {$ref: '#/components/responses/Error401'}
+        '403': {$ref: '#/components/responses/Error403'}
+        '409': {$ref: '#/components/responses/Error409'}
+  /api/v1/admin/albums/{id}:
+    parameters:
+      - {$ref: '#/components/parameters/Id'}
+    get:
+      operationId: getAdminAlbum
+      tags: [相册]
+      summary: 查看本人相册及当前版本
+      security: [{adminSession: []}]
+      responses:
+        '200': {$ref: '#/components/responses/OkAlbumDetail'}
+        '400': {$ref: '#/components/responses/Error400'}
+        '401': {$ref: '#/components/responses/Error401'}
+        '403': {$ref: '#/components/responses/Error403'}
+        '404': {$ref: '#/components/responses/Error404'}
+    put:
+      operationId: replaceAlbum
+      tags: [相册]
+      summary: 保存本人相册资料、封面和完整照片顺序
+      description: 遗漏的照片会从相册移出，媒体库保留原文件。使用最新版本，版本冲突返回 409。
+      security: [{adminSession: []}]
+      parameters:
+        - {$ref: '#/components/parameters/WriteHeader'}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              allOf:
+                - {$ref: '#/components/schemas/AlbumInput'}
+                - type: object
+                  required: [version]
+                  properties:
+                    version: {type: integer, format: int64, minimum: 1}
+      responses:
+        '200': {$ref: '#/components/responses/OkAlbumDetail'}
+        '400': {$ref: '#/components/responses/Error400'}
+        '401': {$ref: '#/components/responses/Error401'}
+        '403': {$ref: '#/components/responses/Error403'}
+        '404': {$ref: '#/components/responses/Error404'}
+        '409': {$ref: '#/components/responses/Error409'}
+    delete:
+      operationId: deleteAlbum
+      tags: [相册]
+      summary: 删除本人相册并保留媒体库原文件
+      security: [{adminSession: []}]
+      parameters:
+        - {$ref: '#/components/parameters/WriteHeader'}
+        - {name: version, in: query, required: true, schema: {type: integer, format: int64, minimum: 1}}
+      responses:
+        '200': {$ref: '#/components/responses/OkVoid'}
+        '400': {$ref: '#/components/responses/Error400'}
+        '401': {$ref: '#/components/responses/Error401'}
+        '403': {$ref: '#/components/responses/Error403'}
+        '404': {$ref: '#/components/responses/Error404'}
+        '409': {$ref: '#/components/responses/Error409'}
   /api/v1/decisions:
     parameters:
       - $ref: '#/components/parameters/DecisionRole'
@@ -747,12 +903,12 @@ paths:
     get:
       operationId: getSitePresence
       tags: [阅读统计]
-      summary: 获取全站在线人数
-      description: 统计过去 90 秒内在任一公开页面上报过的独立浏览器。仅查询，无需访客标识，也不会刷新在线时间。
+      summary: 获取全站在线人数与累计访客数
+      description: 在线统计最近 90 秒，累计访客从启用统计时起按浏览器去重。查询无需访客标识，不更新任何计数。
       security: []
       responses:
         '200':
-          description: 全站在线人数快照。
+          description: 全站在线和累计访客快照。
           content:
             application/json:
               schema:
@@ -762,7 +918,7 @@ paths:
                   code: {type: string, enum: ['0000']}
                   info: {type: string}
                   data: {$ref: '#/components/schemas/SitePresence'}
-              example: {code: '0000', info: 成功, data: {siteOnline: 7}}
+              example: {code: '0000', info: 成功, data: {siteOnline: 7, siteVisitors: 158}}
   /api/v1/analytics/articles/{slug}:
     get:
       operationId: getArticleMetrics
@@ -781,7 +937,7 @@ paths:
       operationId: recordArticleVisit
       tags: [阅读统计]
       summary: 记录一次公开文章访问并刷新在线时间
-      description: 正文在可见页面显示后上报。按文章和浏览器去重，距离上次成功计入满 30 分钟才能再加一次。重复上报仍刷新本文和全站在线时间。
+      description: 正文在可见页面显示后上报。按文章和浏览器去重，距离上次成功计入满 30 分钟才能再加一次。重复上报仍刷新本文和全站在线时间。浏览器首次在全站上报时也计入累计访客。
       security: []
       parameters:
         - {$ref: '#/components/parameters/WriteHeader'}
@@ -806,7 +962,7 @@ paths:
       operationId: updateVisitorPresence
       tags: [阅读统计]
       summary: 刷新当前浏览器的在线时间
-      description: 公开文章页携带 articleSlug，其他公开页面省略它。心跳只刷新在线时间。全站心跳返回的 viewCount 和 articleOnline 均为 0，siteOnline 为全站在线数。
+      description: 公开文章页携带 articleSlug，其他公开页面省略它。心跳刷新在线时间，首次上报的浏览器计入累计访客，不增加文章阅读量。省略 articleSlug 时返回的 viewCount 和 articleOnline 均为 0。
       security: []
       parameters:
         - {$ref: '#/components/parameters/WriteHeader'}
@@ -875,6 +1031,75 @@ paths:
         '401': {$ref: '#/components/responses/Error401'}
         '403': {$ref: '#/components/responses/Error403'}
         '404': {$ref: '#/components/responses/Error404'}
+  /api/v1/reader/future-letters:
+    parameters:
+      - {$ref: '#/components/parameters/ExpectedLetterReader'}
+    get:
+      operationId: listFutureLetters
+      tags: [未来的一封信]
+      summary: 分页查看本人未撤销的定时信
+      description: 按创建时间、编号倒序。仅接受有效读者会话，即使已到期，列表也不包含正文或邮箱。
+      security: [{readerSession: []}]
+      parameters:
+        - {$ref: '#/components/parameters/Page'}
+        - {name: pageSize, in: query, schema: {type: integer, minimum: 1, maximum: 50, default: 10}}
+      responses:
+        '200': {$ref: '#/components/responses/OkFutureLetterPage'}
+        '400': {$ref: '#/components/responses/Error400'}
+        '401': {$ref: '#/components/responses/Error401'}
+        '403': {$ref: '#/components/responses/Error403'}
+        '409': {$ref: '#/components/responses/Error409'}
+    post:
+      operationId: scheduleFutureLetter
+      tags: [未来的一封信]
+      summary: 定时寄信给未来的自己
+      description: 只寄给当前读者本人已验证的邮箱。同一读者用相同 requestId 和相同标题、正文、投递时间重试时返回原信件当前摘要。更改内容或时间后复用标识、重发已撤销的信件均返回 409。
+      security: [{readerSession: []}]
+      parameters:
+        - {$ref: '#/components/parameters/WriteHeader'}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/FutureLetterSchedule'}
+      responses:
+        '200': {$ref: '#/components/responses/OkFutureLetterSummary'}
+        '400': {$ref: '#/components/responses/Error400'}
+        '401': {$ref: '#/components/responses/Error401'}
+        '403': {$ref: '#/components/responses/Error403'}
+        '409': {$ref: '#/components/responses/Error409'}
+  /api/v1/reader/future-letters/{id}:
+    parameters:
+      - {$ref: '#/components/parameters/ExpectedLetterReader'}
+      - {$ref: '#/components/parameters/Id'}
+    get:
+      operationId: openFutureLetter
+      tags: [未来的一封信]
+      summary: 到期后本人拆信
+      description: 到达 deliverAt 后即可阅读，即使邮件投递失败。提前拆信返回 409，信件已撤销、不存在或属于其他读者时返回 404。
+      security: [{readerSession: []}]
+      responses:
+        '200': {$ref: '#/components/responses/OkFutureLetterDetail'}
+        '400': {$ref: '#/components/responses/Error400'}
+        '401': {$ref: '#/components/responses/Error401'}
+        '403': {$ref: '#/components/responses/Error403'}
+        '404': {$ref: '#/components/responses/Error404'}
+        '409': {$ref: '#/components/responses/Error409'}
+    delete:
+      operationId: cancelFutureLetter
+      tags: [未来的一封信]
+      summary: 撤销本人未到期的待投递信件
+      description: 仅可撤销未到期的 PENDING 信件。成功后清空标题和正文，保留请求标识以阻止重复投递。已到期返回 409，已撤销、不存在或属于其他读者时返回 404。
+      security: [{readerSession: []}]
+      parameters:
+        - {$ref: '#/components/parameters/WriteHeader'}
+      responses:
+        '200': {$ref: '#/components/responses/OkVoid'}
+        '400': {$ref: '#/components/responses/Error400'}
+        '401': {$ref: '#/components/responses/Error401'}
+        '403': {$ref: '#/components/responses/Error403'}
+        '404': {$ref: '#/components/responses/Error404'}
+        '409': {$ref: '#/components/responses/Error409'}
   /api/v1/reader/registration:
     post:
       operationId: requestReaderRegistration
@@ -948,13 +1173,18 @@ paths:
       operationId: logoutReader
       tags: [读者账号]
       summary: 退出读者登录
-      description: 撤销当前读者凭据并清除 Cookie；未登录也可调用，站主会话可继续使用。
+      description: 撤销当前读者凭据并清除 Cookie，站主会话可继续使用。不带期望身份时允许重复退出。指定的身份与当前会话不符时返回 409 并保留当前会话。
       security: [{}, {readerSession: []}]
       parameters:
         - {$ref: '#/components/parameters/WriteHeader'}
+        - name: X-Blog-Expected-Author
+          in: header
+          description: 点击退出时页面所显示的读者身份。
+          schema: {type: string, pattern: '^READER:[1-9][0-9]*$'}
       responses:
         '200': {$ref: '#/components/responses/OkReaderLogout'}
         '403': {$ref: '#/components/responses/Error403'}
+        '409': {$ref: '#/components/responses/Error409'}
   /api/v1/reader/password/forgot:
     post:
       operationId: requestReaderReset
@@ -999,8 +1229,8 @@ paths:
       operationId: listPublicComments
       tags: [文章评论]
       summary: 分页阅读已公开评论
-      description: 仅返回已通过审核的记录，按评论 ID 倒序。公开文章关闭新留言后依然展示已有评论，私密、下线或回收时返回 404。
-      security: []
+      description: 仅返回 PUBLISHED 评论，按评论 ID 倒序。登录读者自己的评论标记为 mine=true，访客看到的 mine 均为 false。请求须同源，响应禁止缓存。关闭新留言后仍展示已有的公开评论。公开的 about 页固定返回 open 为 false 和空列表。文章不可公开阅读时返回 404。
+      security: [{}, {readerSession: []}]
       parameters:
         - {$ref: '#/components/parameters/Slug'}
         - {$ref: '#/components/parameters/Page'}
@@ -1008,13 +1238,16 @@ paths:
       responses:
         '200': {$ref: '#/components/responses/OkCommentThread'}
         '400': {$ref: '#/components/responses/Error400'}
+        '403': {$ref: '#/components/responses/Error403'}
         '404': {$ref: '#/components/responses/Error404'}
   /api/v1/reader/articles/{slug}/comments:
+    parameters:
+      - {$ref: '#/components/parameters/ExpectedCommentReader'}
     get:
       operationId: listMyArticleComments
       tags: [文章评论]
       summary: 分页查看本人在当前文章的评论
-      description: 含本人待审、通过、驳回、隐藏的记录，不含已撤回记录。文章不可公开阅读时返回 404。
+      description: 仅返回本人仍公开的评论，按评论 ID 倒序，mine 均为 true。公开的 about 页固定返回 open 为 false 和空列表。文章不可公开阅读时返回 404。
       security: [{readerSession: []}]
       parameters:
         - {$ref: '#/components/parameters/Slug'}
@@ -1026,11 +1259,12 @@ paths:
         '401': {$ref: '#/components/responses/Error401'}
         '403': {$ref: '#/components/responses/Error403'}
         '404': {$ref: '#/components/responses/Error404'}
+        '409': {$ref: '#/components/responses/Error409'}
     post:
       operationId: submitArticleComment
       tags: [文章评论]
       summary: 发表纯文本评论
-      description: 作者取自读者会话，新评论进入 PENDING。每个读者一分钟最多成功提交五条，已撤回的也计入额度。
+      description: 作者取自读者会话。发表后立即公开，返回 status=PUBLISHED 和 mine=true。每位读者在最近一分钟内最多发表 5 条，已撤回和已删除的记录也计入额度。文章关闭新评论或为公开的 about 页时，提交返回 409。
       security: [{readerSession: []}]
       parameters:
         - {$ref: '#/components/parameters/Slug'}
@@ -1053,48 +1287,12 @@ paths:
       operationId: withdrawReaderComment
       tags: [文章评论]
       summary: 撤回本人评论
-      description: 撤回后公开列表与本人列表均移除。不存在、非本人或已经撤回的记录返回 404。
+      description: 仅可撤回本人仍公开的评论。成功后该评论从所有评论列表移除。评论不存在、属于其他读者或已不再公开时返回 404。
       security: [{readerSession: []}]
       parameters:
         - {$ref: '#/components/parameters/Id'}
+        - {$ref: '#/components/parameters/ExpectedCommentReader'}
         - {$ref: '#/components/parameters/WriteHeader'}
-      responses:
-        '200': {$ref: '#/components/responses/OkVoid'}
-        '400': {$ref: '#/components/responses/Error400'}
-        '401': {$ref: '#/components/responses/Error401'}
-        '403': {$ref: '#/components/responses/Error403'}
-        '404': {$ref: '#/components/responses/Error404'}
-  /api/v1/admin/comments:
-    get:
-      operationId: listAdminComments
-      tags: [文章评论]
-      summary: 分页查询评论审核记录
-      description: 只返回本站主文章下指定状态的记录，默认待审核，按评论 ID 倒序。
-      security: [{adminSession: []}]
-      parameters:
-        - {$ref: '#/components/parameters/CommentQueueStatus'}
-        - {$ref: '#/components/parameters/Page'}
-        - {$ref: '#/components/parameters/CommentPageSize'}
-      responses:
-        '200': {$ref: '#/components/responses/OkAdminCommentPage'}
-        '400': {$ref: '#/components/responses/Error400'}
-        '401': {$ref: '#/components/responses/Error401'}
-        '403': {$ref: '#/components/responses/Error403'}
-  /api/v1/admin/comments/{id}/status:
-    put:
-      operationId: moderateComment
-      tags: [文章评论]
-      summary: 审核或隐藏评论
-      description: 待审评论可以通过或驳回，已通过的评论可以隐藏。重复提交同一审核结果视为成功。
-      security: [{adminSession: []}]
-      parameters:
-        - {$ref: '#/components/parameters/Id'}
-        - {$ref: '#/components/parameters/WriteHeader'}
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema: {$ref: '#/components/schemas/CommentModeration'}
       responses:
         '200': {$ref: '#/components/responses/OkVoid'}
         '400': {$ref: '#/components/responses/Error400'}
@@ -1102,6 +1300,37 @@ paths:
         '403': {$ref: '#/components/responses/Error403'}
         '404': {$ref: '#/components/responses/Error404'}
         '409': {$ref: '#/components/responses/Error409'}
+  /api/v1/admin/comments:
+    get:
+      operationId: listAdminComments
+      tags: [文章评论]
+      summary: 分页查看自己文章下的评论
+      description: 仅返回当前站主文章下的 PUBLISHED 评论，按评论 ID 倒序，mine 均为 false。
+      security: [{adminSession: []}]
+      parameters:
+        - {$ref: '#/components/parameters/Page'}
+        - {$ref: '#/components/parameters/CommentPageSize'}
+      responses:
+        '200': {$ref: '#/components/responses/OkAdminCommentPage'}
+        '400': {$ref: '#/components/responses/Error400'}
+        '401': {$ref: '#/components/responses/Error401'}
+        '403': {$ref: '#/components/responses/Error403'}
+  /api/v1/admin/comments/{id}:
+    delete:
+      operationId: deleteArticleComment
+      tags: [文章评论]
+      summary: 删除自己文章下的评论
+      description: 站主只能删除自己文章下仍公开的评论。成功后该评论从所有评论列表移除。评论不存在、文章属于其他站主或评论已不再公开时返回 404。
+      security: [{adminSession: []}]
+      parameters:
+        - {$ref: '#/components/parameters/Id'}
+        - {$ref: '#/components/parameters/WriteHeader'}
+      responses:
+        '200': {$ref: '#/components/responses/OkVoid'}
+        '400': {$ref: '#/components/responses/Error400'}
+        '401': {$ref: '#/components/responses/Error401'}
+        '403': {$ref: '#/components/responses/Error403'}
+        '404': {$ref: '#/components/responses/Error404'}
   /api/v1/admin/articles/{id}/comments/settings:
     get:
       operationId: getArticleCommentSettings
@@ -1121,7 +1350,7 @@ paths:
       operationId: setArticleCommentSettings
       tags: [文章评论]
       summary: 设置文章是否接受新评论
-      description: 所有文章默认接受新评论。站主可逐篇关闭或重新开启，关闭后已审核的公开评论仍可阅读。
+      description: 普通文章默认接受新评论。站主可逐篇关闭或重新开启，关闭后已有的公开评论仍可阅读。about 页固定关闭且隐藏历史留言，尝试开启返回 409。
       security: [{adminSession: []}]
       parameters:
         - {$ref: '#/components/parameters/Id'}
@@ -1137,6 +1366,7 @@ paths:
         '401': {$ref: '#/components/responses/Error401'}
         '403': {$ref: '#/components/responses/Error403'}
         '404': {$ref: '#/components/responses/Error404'}
+        '409': {$ref: '#/components/responses/Error409'}
   /api/v1/admin/session:
     post:
       operationId: loginAdminSession
@@ -1386,7 +1616,7 @@ paths:
       tags:
         - 媒体
       summary: 删除自己的媒体文件
-      description: 移除歌单、封面、图标、头像及正文引用后再删除，草稿和回收站的记录也可能阻止删除。仍有引用或文件所在存储未启用时返回 409，成功时 data 为 null。
+      description: 移除相册（含私密相册）、歌单、封面、图标、头像及正文引用后再删除，草稿和回收站的记录也可能阻止删除。仍有引用或文件所在存储未启用时返回 409，成功时 data 为 null。
       security:
         - adminSession: []
       parameters:
@@ -1595,14 +1825,6 @@ paths:
               - DIARY
               - PAGE
           description: 省略时只返回 TECH、LIFE、DIARY；显式 PAGE 可列出独立页面。
-        - name: categoryId
-          in: query
-          schema:
-            type: integer
-            format: int64
-            minimum: 1
-            description: 分类 ID。
-          description: 按分类 ID 过滤。
         - name: tag
           in: query
           schema:
@@ -1613,6 +1835,14 @@ paths:
           schema:
             type: string
           description: 在标题、摘要和正文中查询字面子串。
+        - name: publishedDate
+          in: query
+          description: 按站点时区 site_timezone（默认 Asia/Shanghai）过滤 publishedAt，含当天零点，不含次日零点。省略时不限日期。仅接受年份 1000 至 9999 的有效 YYYY-MM-DD 日期，空串或无效日期返回 400。
+          schema:
+            type: string
+            format: date
+            pattern: '^[1-9][0-9]{3}-[0-9]{2}-[0-9]{2}$'
+          example: '2024-02-29'
         - $ref: '#/components/parameters/Page'
         - $ref: '#/components/parameters/Size'
       responses:
@@ -1636,6 +1866,17 @@ paths:
           $ref: '#/components/responses/Error400'
         '404':
           $ref: '#/components/responses/Error404'
+  /api/v1/admin/articles/about:
+    get:
+      operationId: getAdminAbout
+      tags: [文章]
+      summary: 读取当前站主的「关于我」页面
+      description: 包含草稿、私密、下线及回收站状态。回收站中的页面先恢复再编辑。使用现有文章保存和发布接口，保持 articleType 为 PAGE、slug 为 about。前台通过 GET /api/v1/articles/about 读取公开已发布页面。
+      security: [{adminSession: []}]
+      responses:
+        '200': {$ref: '#/components/responses/OkAdminAbout'}
+        '401': {$ref: '#/components/responses/Error401'}
+        '403': {$ref: '#/components/responses/Error403'}
   /api/v1/admin/articles:
     get:
       tags:
@@ -1679,6 +1920,7 @@ paths:
         - 文章
       operationId: createArticleDraft
       summary: 新建文章草稿
+      description: 「关于我」必须从首次创建时指定 articleType 为 PAGE、slug 为 about。后续保存不得更改这两个字段，也不能将普通文章改为 about。
       security:
         - adminSession: []
       parameters:
@@ -1752,7 +1994,6 @@ paths:
               title: 我的第一篇文章
               summary: null
               bodyMarkdown: '## 开始写作'
-              categoryId: null
               coverMediaId: null
               tags:
                 - Java
@@ -1878,7 +2119,6 @@ paths:
               title: 我的第一篇文章
               summary: null
               bodyMarkdown: '## 开始写作'
-              categoryId: null
               coverMediaId: null
               tags:
                 - Java
@@ -1933,121 +2173,6 @@ paths:
       responses:
         '200':
           $ref: '#/components/responses/OkManagedArticle'
-        '400':
-          $ref: '#/components/responses/Error400'
-        '401':
-          $ref: '#/components/responses/Error401'
-        '403':
-          $ref: '#/components/responses/Error403'
-        '404':
-          $ref: '#/components/responses/Error404'
-        '409':
-          $ref: '#/components/responses/Error409'
-  /api/v1/categories:
-    get:
-      tags:
-        - 分类
-      operationId: listPublicCategories
-      summary: 列出有公开分区文章的分类
-      description: 直接返回数组，按 sortOrder、id 升序。统计范围为已公开、已发布、未回收的非 PAGE 文章。
-      responses:
-        '200':
-          $ref: '#/components/responses/OkListArticleCategory'
-  /api/v1/admin/categories:
-    get:
-      tags:
-        - 分类
-      operationId: listAdminCategories
-      summary: 列出所有共享分类
-      security:
-        - adminSession: []
-      description: 包含尚未被公开文章使用的分类。
-      responses:
-        '200':
-          $ref: '#/components/responses/OkListArticleCategory'
-        '401':
-          $ref: '#/components/responses/Error401'
-        '403':
-          $ref: '#/components/responses/Error403'
-    post:
-      tags:
-        - 分类
-      operationId: createCategory
-      summary: 新建共享分类
-      security:
-        - adminSession: []
-      description: 名称和 slug 分别唯一；重复返回 409。
-      parameters:
-        - $ref: '#/components/parameters/WriteHeader'
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              $ref: '#/components/schemas/ArticleCategoryInput'
-            example:
-              name: 开发笔记
-              slug: dev-notes
-              sortOrder: 10
-      responses:
-        '200':
-          $ref: '#/components/responses/OkArticleCategory'
-        '400':
-          $ref: '#/components/responses/Error400'
-        '401':
-          $ref: '#/components/responses/Error401'
-        '403':
-          $ref: '#/components/responses/Error403'
-        '409':
-          $ref: '#/components/responses/Error409'
-  /api/v1/admin/categories/{id}:
-    put:
-      tags:
-        - 分类
-      operationId: updateCategory
-      summary: 修改共享分类
-      security:
-        - adminSession: []
-      parameters:
-        - $ref: '#/components/parameters/Id'
-        - $ref: '#/components/parameters/WriteHeader'
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              $ref: '#/components/schemas/ArticleCategoryInput'
-            example:
-              name: 开发笔记
-              slug: dev-notes
-              sortOrder: 10
-      responses:
-        '200':
-          $ref: '#/components/responses/OkArticleCategory'
-        '400':
-          $ref: '#/components/responses/Error400'
-        '401':
-          $ref: '#/components/responses/Error401'
-        '403':
-          $ref: '#/components/responses/Error403'
-        '404':
-          $ref: '#/components/responses/Error404'
-        '409':
-          $ref: '#/components/responses/Error409'
-    delete:
-      tags:
-        - 分类
-      operationId: deleteCategory
-      summary: 删除共享分类
-      security:
-        - adminSession: []
-      parameters:
-        - $ref: '#/components/parameters/Id'
-        - $ref: '#/components/parameters/WriteHeader'
-      description: 成功时 data 为 null。任何文章（含私密及回收站）还在使用时返回 409，请先改分类。
-      responses:
-        '200':
-          $ref: '#/components/responses/OkVoid'
         '400':
           $ref: '#/components/responses/Error400'
         '401':
@@ -2536,11 +2661,18 @@ components:
       in: query
       description: 评论分页每页条数。
       schema: {type: integer, minimum: 1, maximum: 100, default: 20}
-    CommentQueueStatus:
-      name: status
-      in: query
-      description: 审核队列筛选，默认显示待审记录。
-      schema: {type: string, enum: [PENDING, APPROVED, REJECTED, HIDDEN, WITHDRAWN], default: PENDING}
+    ExpectedCommentReader:
+      name: X-Blog-Expected-Author
+      in: header
+      description: 可传入打开评论区时的读者身份。若与当前读者会话不同则返回 409，不读写评论。该值不参与授权。
+      required: false
+      schema: {type: string, pattern: '^READER:[1-9][0-9]*$'}
+    ExpectedLetterReader:
+      name: X-Blog-Expected-Author
+      in: header
+      description: 可传入打开信箱时的读者身份。若与当前读者会话不同则返回 409，不读写信件。该值不参与授权。
+      required: false
+      schema: {type: string, pattern: '^READER:[1-9][0-9]*$'}
     WriteHeader:
       name: X-Blog-Request
       in: header
@@ -2552,6 +2684,103 @@ components:
         example: '1'
       required: true
   responses:
+    OkFutureLetterSummary:
+      description: 新信或重复请求对应的原信件摘要。
+      headers:
+        Cache-Control: {schema: {type: string, enum: [no-store]}}
+      content:
+        application/json:
+          schema:
+            type: object
+            required: [code, info, data]
+            properties:
+              code: {type: string, enum: ['0000']}
+              info: {type: string}
+              data: {$ref: '#/components/schemas/FutureLetterSummary'}
+    OkFutureLetterPage:
+      description: 当前读者的定时信列表和未撤销信件总数。
+      headers:
+        Cache-Control: {schema: {type: string, enum: [no-store]}}
+      content:
+        application/json:
+          schema:
+            type: object
+            required: [code, info, data]
+            properties:
+              code: {type: string, enum: ['0000']}
+              info: {type: string}
+              data: {$ref: '#/components/schemas/FutureLetterPage'}
+    OkFutureLetterDetail:
+      description: 到期信件摘要和正文。
+      headers:
+        Cache-Control: {schema: {type: string, enum: [no-store]}}
+      content:
+        application/json:
+          schema:
+            type: object
+            required: [code, info, data]
+            properties:
+              code: {type: string, enum: ['0000']}
+              info: {type: string}
+              data: {$ref: '#/components/schemas/FutureLetterDetail'}
+    OkPublicActivity:
+      description: 按日期升序排列，补齐 30 天，未发生操作的日期计数为 0。
+      content:
+        application/json:
+          schema:
+            type: object
+            required: [code, info, data]
+            properties:
+              code: {type: string, enum: ['0000']}
+              info: {type: string}
+              data: {$ref: '#/components/schemas/PublicActivity'}
+    OkStudioActivity:
+      description: 只列出有操作的日期，包含每日各类操作的次数。
+      content:
+        application/json:
+          schema:
+            type: object
+            required: [code, info, data]
+            properties:
+              code: {type: string, enum: ['0000']}
+              info: {type: string}
+              data: {$ref: '#/components/schemas/StudioActivity'}
+    OkAlbumList:
+      description: 相册摘要数组，按更新时间、相册编号倒序排列。
+      content:
+        application/json:
+          schema:
+            type: object
+            required: [code, info, data]
+            properties:
+              code: {type: string, enum: ['0000']}
+              info: {type: string}
+              data: {type: array, items: {$ref: '#/components/schemas/AlbumSummary'}}
+    OkAlbumDetail:
+      description: 相册信息及有序照片列表。
+      content:
+        application/json:
+          schema:
+            type: object
+            required: [code, info, data]
+            properties:
+              code: {type: string, enum: ['0000']}
+              info: {type: string}
+              data: {$ref: '#/components/schemas/AlbumDetail'}
+    OkAdminAbout:
+      description: 站主本人的关于我页面，尚无本人页面时 data 为 null。
+      content:
+        application/json:
+          schema:
+            type: object
+            required: [code, info, data]
+            properties:
+              code: {type: string, enum: ['0000']}
+              info: {type: string}
+              data:
+                oneOf:
+                  - {$ref: '#/components/schemas/ManagedArticle'}
+                  - {type: object, nullable: true, enum: [null]}
     StudioAiTaskResult:
       description: 站主自己的任务回执或当前状态。
       content:
@@ -2585,7 +2814,7 @@ components:
               code: {type: string, enum: ['0000']}
               info: {type: string}
               data: {$ref: '#/components/schemas/ArticleMetrics'}
-          example: {code: '0000', info: 成功, data: {viewCount: 42, articleOnline: 2, siteOnline: 7}}
+          example: {code: '0000', info: 成功, data: {viewCount: 42, articleOnline: 2, siteOnline: 7, siteVisitors: 158}}
     OkAdminReader:
       description: 供站主查看的已验证读者资料及其当前账号状态。
       content:
@@ -2639,7 +2868,7 @@ components:
               info: {type: string}
               data: {$ref: '#/components/schemas/ReaderProfile'}
     OkArticleComment:
-      description: 新创建的待审评论。
+      description: 已公开的新评论，mine 为 true。
       content:
         application/json:
           schema:
@@ -2661,7 +2890,7 @@ components:
               info: {type: string}
               data: {$ref: '#/components/schemas/CommentThread'}
     OkAdminCommentPage:
-      description: 当前站主选定状态的评论分页。
+      description: 当前站主文章下仍公开的评论分页。
       content:
         application/json:
           schema:
@@ -3200,46 +3429,6 @@ components:
                 type: string
               data:
                 $ref: '#/components/schemas/ManagedArticle'
-    OkListArticleCategory:
-      description: 操作成功
-      content:
-        application/json:
-          schema:
-            type: object
-            required:
-              - code
-              - info
-              - data
-            properties:
-              code:
-                type: string
-                enum:
-                  - '0000'
-              info:
-                type: string
-              data:
-                type: array
-                items:
-                  $ref: '#/components/schemas/ArticleCategory'
-    OkArticleCategory:
-      description: 操作成功
-      content:
-        application/json:
-          schema:
-            type: object
-            required:
-              - code
-              - info
-              - data
-            properties:
-              code:
-                type: string
-                enum:
-                  - '0000'
-              info:
-                type: string
-              data:
-                $ref: '#/components/schemas/ArticleCategory'
     OkPageProjectPublic:
       description: 操作成功
       content:
@@ -3441,6 +3630,126 @@ components:
               data:
                 $ref: '#/components/schemas/ToolAdmin'
   schemas:
+    FutureLetterSchedule:
+      type: object
+      required: [requestId, subject, body, deliverAt]
+      properties:
+        requestId: {type: string, format: uuid, description: 每封新信生成一个 UUID，网络重试使用原值。}
+        subject: {type: string, minLength: 1, maxLength: 80, description: 单行标题，不能全为空白或包含控制符和换行。}
+        body: {type: string, minLength: 1, maxLength: 5000, description: 可换行，不能全为空白或包含空字符。}
+        deliverAt:
+          type: string
+          format: date-time
+          description: 使用带时区的 ISO 8601 时间，建议转换为 UTC 后以 Z 结尾。首次提交按数据库时钟校验，须在 1 分钟后至 10 年内，精度为微秒。
+    FutureLetterSummary:
+      type: object
+      required: [id, subject, deliverAt, createdAt, status, sentAt]
+      properties:
+        id: {type: integer, format: int64, minimum: 1}
+        subject: {type: string, minLength: 1, maxLength: 80}
+        deliverAt: {type: string, format: date-time}
+        createdAt: {type: string, format: date-time}
+        status: {type: string, enum: [PENDING, SENDING, SENT, FAILED], description: 分别表示等待投递、投递中、已寄出、投递失败。}
+        sentAt: {type: string, format: date-time, nullable: true, description: 发信服务接收邮件后记录的时间。}
+    FutureLetterPage:
+      type: object
+      required: [items, total]
+      properties:
+        items: {type: array, maxItems: 50, items: {$ref: '#/components/schemas/FutureLetterSummary'}}
+        total: {type: integer, format: int64, minimum: 0}
+    FutureLetterDetail:
+      allOf:
+        - {$ref: '#/components/schemas/FutureLetterSummary'}
+        - type: object
+          required: [body]
+          properties:
+            body: {type: string, minLength: 1, maxLength: 5000}
+    ActivityCount:
+      type: object
+      required: [date, count]
+      properties:
+        date: {type: string, format: date}
+        count: {type: integer, format: int64, minimum: 0}
+    PublicActivity:
+      type: object
+      required: [startDate, endDate, total, activeDays, days]
+      properties:
+        startDate: {type: string, format: date}
+        endDate: {type: string, format: date}
+        total: {type: integer, format: int64, minimum: 0, description: 近 30 天操作总次数。}
+        activeDays: {type: integer, format: int64, minimum: 0, maximum: 30, description: 有操作记录的天数。}
+        days: {type: array, minItems: 30, maxItems: 30, items: {$ref: '#/components/schemas/ActivityCount'}}
+    StudioActivity:
+      type: object
+      required: [startDate, endDate, today, firstYear, total, activeDays, days]
+      properties:
+        startDate: {type: string, format: date}
+        endDate: {type: string, format: date}
+        today: {type: string, format: date}
+        firstYear: {type: integer, description: 首次有记录的年份，无记录时为今年。}
+        total: {type: integer, format: int64, minimum: 0}
+        activeDays: {type: integer, minimum: 0, maximum: 366}
+        days:
+          type: array
+          items:
+            allOf:
+              - {$ref: '#/components/schemas/ActivityCount'}
+              - type: object
+                required: [actions]
+                properties:
+                  actions:
+                    type: array
+                    items:
+                      type: object
+                      required: [code, label, count]
+                      properties:
+                        code: {type: string}
+                        label: {type: string}
+                        count: {type: integer, format: int64, minimum: 1}
+    AlbumPhoto:
+      type: object
+      required: [mediaId]
+      properties:
+        mediaId: {type: integer, format: int64, minimum: 1}
+        caption: {type: string, maxLength: 200}
+    AlbumInput:
+      type: object
+      required: [title, visibility, photos]
+      properties:
+        title: {type: string, minLength: 1, maxLength: 80, description: 去除首尾空白后不能为空。}
+        description: {type: string, maxLength: 500}
+        visibility: {type: string, enum: [PUBLIC, PRIVATE]}
+        coverMediaId: {type: integer, format: int64, minimum: 1, nullable: true, description: 必须属于当前相册，未指定时选首张，空相册无封面。}
+        photos:
+          type: array
+          maxItems: 300
+          description: 完整展示顺序，mediaId 不得重复。仅限本人已就绪的 JPEG、PNG、WebP 或 GIF 图片，存储方式须启用。
+          items: {$ref: '#/components/schemas/AlbumPhoto'}
+        publishPhotoIds:
+          type: array
+          maxItems: 300
+          uniqueItems: true
+          description: 恰好列出本次通过此相册新增公开的照片编号。新建公开相册或私密转公开时确认全部，已公开相册确认新增成员，私密或无新增时省略或传空数组。确认清单不符返回 400。
+          items: {type: integer, format: int64, minimum: 1}
+    AlbumSummary:
+      type: object
+      required: [id, title, description, visibility, coverMediaId, photoCount, updatedAt, version]
+      properties:
+        id: {type: integer, format: int64, minimum: 1}
+        title: {type: string, maxLength: 80}
+        description: {type: string, maxLength: 500}
+        visibility: {type: string, enum: [PUBLIC, PRIVATE]}
+        coverMediaId: {type: integer, format: int64, minimum: 1, nullable: true}
+        photoCount: {type: integer, minimum: 0, maximum: 300}
+        updatedAt: {type: string, format: date-time}
+        version: {type: integer, format: int64, minimum: 1}
+    AlbumDetail:
+      allOf:
+        - {$ref: '#/components/schemas/AlbumSummary'}
+        - type: object
+          required: [photos]
+          properties:
+            photos: {type: array, maxItems: 300, items: {$ref: '#/components/schemas/AlbumPhoto'}}
     StudioGatewayView:
       type: object
       required: [endpoint, protocol, hasApiKey, defaultModel, followLast, version]
@@ -3589,7 +3898,7 @@ components:
         operation: {type: string, enum: [create_draft, update_article, update_article_metadata, change_visibility, insert_image, restore_article]}
         fields:
           type: object
-          description: 除新建草稿外必须带 articleId 与 version。只提交要修改的字段。日期使用北京时间，分类用现有名称。局部替换要求 findText 只出现一次。
+          description: 除新建草稿外必须带 articleId 与 version。只提交要修改的字段。日期使用北京时间。局部替换要求 findText 只出现一次。
           properties:
             articleId: {type: integer, format: int64}
             version: {type: integer, minimum: 0}
@@ -3599,7 +3908,6 @@ components:
             bodyMarkdown: {type: string}
             findText: {type: string}
             replaceWith: {type: string}
-            category: {type: string}
             contentDate: {type: string, description: 记录日期，空串清除。}
             publishedDate: {type: string, format: date}
             articleType: {type: string, enum: [TECH, LIFE, DIARY, PAGE]}
@@ -3714,9 +4022,10 @@ components:
       description: 当前已发布的公开技术、生活或日记文章的网址标识。
     SitePresence:
       type: object
-      required: [siteOnline]
+      required: [siteOnline, siteVisitors]
       properties:
         siteOnline: {type: integer, format: int64, minimum: 0, description: 最近 90 秒内在全站任一公开页面活跃的独立浏览器数。}
+        siteVisitors: {type: integer, format: int64, minimum: 0, description: 启用后在公开页面上报过的独立浏览器总数。清除站点数据或更换浏览器会重新计数。}
     ArticleMetrics:
       allOf:
         - {$ref: '#/components/schemas/SitePresence'}
@@ -3772,20 +4081,15 @@ components:
       type: object
       required: [open]
       properties:
-        open: {type: boolean, description: 所有类型的新稿默认开启。升级时现有文章统一开启，之后保留站主逐篇设置。}
+        open: {type: boolean, description: about 页始终关闭，其他新稿默认开启并保留站主逐篇设置。}
     CommentWrite:
       type: object
       required: [body]
       properties:
         body: {type: string, minLength: 1, maxLength: 2000, description: 纯文本，可换行；服务端去除首尾空白，按 Unicode 码点计数。}
-    CommentModeration:
-      type: object
-      required: [status]
-      properties:
-        status: {type: string, enum: [APPROVED, REJECTED, HIDDEN]}
     ArticleComment:
       type: object
-      required: [id, articleId, articleTitle, articleSlug, nickname, body, status, createdAt]
+      required: [id, articleId, articleTitle, articleSlug, nickname, body, status, createdAt, mine]
       properties:
         id: {type: integer, format: int64}
         articleId: {type: integer, format: int64}
@@ -3795,6 +4099,7 @@ components:
         body: {type: string}
         status: {$ref: '#/components/schemas/CommentStatus'}
         createdAt: {type: string, format: date-time}
+        mine: {type: boolean, description: 是否为当前读者本人的评论。访客和站主管理列表中始终为 false。}
     AdminCommentPage:
       type: object
       required: [total, items]
@@ -3814,7 +4119,7 @@ components:
       description: 至少 8 个字符，UTF-8 编码长度最多 72 字节。
     CommentStatus:
       type: string
-      enum: [PENDING, APPROVED, REJECTED, HIDDEN, WITHDRAWN]
+      enum: [PUBLISHED]
     CommentThread:
       allOf:
         - $ref: '#/components/schemas/AdminCommentPage'
@@ -4025,12 +4330,6 @@ components:
           type: string
           description: Markdown 原文。可用 /media/{id} 引用媒体。
           nullable: true
-        categoryId:
-          type: integer
-          format: int64
-          minimum: 1
-          description: 分类 ID；为空表示未分类。
-          nullable: true
         coverMediaId:
           type: integer
           format: int64
@@ -4103,12 +4402,6 @@ components:
         bodyMarkdown:
           type: string
           description: Markdown 原文。可用 /media/{id} 引用媒体。
-          nullable: true
-        categoryId:
-          type: integer
-          format: int64
-          minimum: 1
-          description: 分类 ID；为空表示未分类。
           nullable: true
         coverMediaId:
           type: integer
@@ -4202,12 +4495,6 @@ components:
         bodyMarkdown:
           type: string
           description: Markdown 原文。可用 /media/{id} 引用媒体。
-        categoryId:
-          type: integer
-          format: int64
-          minimum: 1
-          description: 分类 ID；为空表示未分类。
-          nullable: true
         coverMediaId:
           type: integer
           format: int64
@@ -4286,7 +4573,6 @@ components:
         - title
         - summary
         - bodyMarkdown
-        - categoryId
         - coverMediaId
         - tags
         - visibility
@@ -4328,12 +4614,6 @@ components:
           description: 摘要。
           maxLength: 500
           nullable: true
-        categoryId:
-          type: integer
-          format: int64
-          minimum: 1
-          description: 分类 ID；为空表示未分类。
-          nullable: true
         coverMediaId:
           type: integer
           format: int64
@@ -4360,7 +4640,6 @@ components:
         - articleType
         - title
         - summary
-        - categoryId
         - coverMediaId
         - tags
         - contentDate
@@ -4395,12 +4674,6 @@ components:
           description: 摘要。
           maxLength: 500
           nullable: true
-        categoryId:
-          type: integer
-          format: int64
-          minimum: 1
-          description: 分类 ID；为空表示未分类。
-          nullable: true
         coverMediaId:
           type: integer
           format: int64
@@ -4430,64 +4703,11 @@ components:
         - articleType
         - title
         - summary
-        - categoryId
         - coverMediaId
         - tags
         - contentDate
         - publishedAt
         - bodyMarkdown
-    ArticleCategory:
-      type: object
-      properties:
-        id:
-          type: integer
-          format: int64
-          minimum: 1
-          description: 资源 ID。
-        name:
-          type: string
-          description: 名称首尾空白会被移除，名称唯一。
-          minLength: 1
-          maxLength: 100
-        slug:
-          type: string
-          description: 小写英文字母、数字及分隔词段的单个短横线。
-          maxLength: 100
-          pattern: ^[a-z0-9]+(?:-[a-z0-9]+)*$
-        sortOrder:
-          type: integer
-          format: int32
-          minimum: 0
-          description: 排序，升序展示。
-      required:
-        - id
-        - name
-        - slug
-        - sortOrder
-    ArticleCategoryInput:
-      type: object
-      description: 创建及更新使用同一请求。更新的分类由路径 ID 指定。
-      properties:
-        name:
-          type: string
-          description: 名称首尾空白会被移除，名称唯一。
-          minLength: 1
-          maxLength: 100
-        slug:
-          type: string
-          description: 小写英文字母、数字及分隔词段的单个短横线。
-          maxLength: 100
-          pattern: ^[a-z0-9]+(?:-[a-z0-9]+)*$
-        sortOrder:
-          type: integer
-          format: int32
-          minimum: 0
-          description: 排序，升序展示。
-          nullable: true
-          default: 0
-      required:
-        - name
-        - slug
     ShowcaseVersionRequest:
       type: object
       required:

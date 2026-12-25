@@ -3,7 +3,6 @@ package daoha.top.domain.content.service;
 import daoha.top.domain.activity.service.StudioActivityService;
 import daoha.top.domain.content.adapter.repository.IArticleRepository;
 import daoha.top.domain.content.adapter.repository.IArticleHistory;
-import daoha.top.domain.content.adapter.repository.ICategoryRepository;
 import daoha.top.domain.content.model.entity.ManagedArticle;
 import daoha.top.domain.content.model.valobj.ArticleContent;
 import daoha.top.domain.content.model.valobj.ArticleManagementFilter;
@@ -18,27 +17,30 @@ import org.springframework.transaction.annotation.Transactional;
 
 import java.util.List;
 import java.util.Objects;
+import java.util.Optional;
 
 /** 管理端文章用例。在同一事务内完成归属、版本、媒体引用校验和条件写入。 */
 @Service
 public class ArticleManagementService {
     private final IArticleRepository articles;
     private final IArticleHistory history;
-    private final ICategoryRepository categories;
     private final PublicationRuleFactory publication;
     private final StudioActivityService activity;
 
-    public ArticleManagementService(IArticleRepository articles, ICategoryRepository categories, PublicationRuleFactory publication,
+    public ArticleManagementService(IArticleRepository articles, PublicationRuleFactory publication,
                                     IArticleHistory history, StudioActivityService activity) {
         this.articles = articles;
         this.history = history;
-        this.categories = categories;
         this.publication = publication;
         this.activity = activity;
     }
 
     public ManagedArticle detail(long owner, long id) {
         return articles.findOwned(owner, id).orElseThrow(() -> SiteException.notFound("文章不存在"));
+    }
+
+    public Optional<ManagedArticle> about(long owner) {
+        return articles.findOwnedBySlug(owner, ArticleContent.ABOUT_SLUG);
     }
 
     @Transactional(readOnly = true)
@@ -54,7 +56,7 @@ public class ArticleManagementService {
     @Transactional
     public ManagedArticle create(long owner, ArticleContent input, PublicationTimeChange time) {
         var content = input.validated(true);
-        publication.forWrite(owner, content, false, () -> requireCategory(content)).check();
+        publication.forWrite(owner, content, false).check();
         long id = articles.createDraft(owner, content, time.resolve(null, true));
         activity.record(owner, "ARTICLE_CREATE", id);
         return detail(owner, id);
@@ -89,8 +91,8 @@ public class ArticleManagementService {
         var previous = draft ? old.draftPublishedAt() : old.publishedAt();
         var selected = time.resolve(previous, draft);
         boolean changedTime = !Objects.equals(previous, selected);
-        var content = input.validated(false);
-        publication.forWrite(owner, content, old.published(), publicMedia, () -> requireCategory(content)).check();
+        var content = input.validatedReplacementOf(old.content());
+        publication.forWrite(owner, content, old.published(), publicMedia).check();
         requireChange(articles.save(owner, id, version, content, autosave,
                 draft ? null : selected, draft ? selected : null));
         if (!autosave) history.archive(old);
@@ -137,11 +139,6 @@ public class ArticleManagementService {
         requireChange(articles.publishPublic(owner, id, version, publishedAt));
         activity.record(owner, "ARTICLE_PUBLISH", id);
         return detail(owner, id);
-    }
-
-    private void requireCategory(ArticleContent content) {
-        if (content.categoryId() != null && categories.find(content.categoryId()).isEmpty())
-            throw SiteException.invalid("所选分类不存在");
     }
 
     private void requireChange(boolean changed) {

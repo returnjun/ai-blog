@@ -8,8 +8,8 @@ import org.apache.ibatis.annotations.Param;
 /** 每份列表及计数使用同一个范围，所有用户输入均由 MyBatis 绑定。 */
 @Mapper
 public interface IArticleCommentDao {
-    record ArticleGate(long id, boolean open) {}
-    record Scope(Long articleId, Long readerId, Long ownerId, String status) {}
+    record ArticleGate(long id, boolean open, String slug) {}
+    record Scope(Long articleId, Long readerId, Long ownerId) {}
     ArticleGate publicGate(@Param("slug") String slug, @Param("lock") boolean lock);
     ArticleGate ownedGate(@Param("ownerId") long ownerId, @Param("id") long id);
     int configure(@Param("ownerId") long ownerId, @Param("id") long id, @Param("open") boolean open);
@@ -17,9 +17,8 @@ public interface IArticleCommentDao {
     long count(@Param("scope") Scope scope);
     Long lockActiveReader(@Param("readerId") long readerId);
     long recentCount(@Param("readerId") long readerId);
-    int insertPending(ArticleCommentPO row);
+    int publish(ArticleCommentPO row);
     ArticleCommentPO findById(@Param("id") long id);
     int withdraw(@Param("readerId") long readerId, @Param("id") long id);
-    String lockForModeration(@Param("ownerId") long ownerId, @Param("id") long id);
-    int setStatus(@Param("id") long id, @Param("expected") String expected, @Param("target") String target);
+    int deleteByOwner(@Param("ownerId") long ownerId, @Param("id") long id);
 }

@@ -16,8 +16,8 @@ public class ArticlePO {
     private String slug;
     /** TECH、LIFE、DIARY 或 PAGE。 */
     private String articleType;
-    /** 主题分类 ID，可为空。 */
-    private Long categoryId;
+    /** 仅首次写入草稿时使用，后续文章编辑不会覆盖站主的评论设置。 */
+    private boolean initialCommentsOpen = true;
     /** 文章标题，发布时必填。 */
     private String title;
     /** 手工编辑的摘要，可为空。 */

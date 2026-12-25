@@ -15,11 +15,14 @@ public class ReaderSessionController implements IReaderSessionService {
     private final ReaderIdentityService accounts;
     private final ReaderSession session;
     private final ReaderIdentityLimits limits;
+    private final InteractionAuthorGuard authors;
 
-    public ReaderSessionController(ReaderIdentityService accounts, ReaderSession session, ReaderIdentityLimits limits) {
+    public ReaderSessionController(ReaderIdentityService accounts, ReaderSession session, ReaderIdentityLimits limits,
+                                   InteractionAuthorGuard authors) {
         this.accounts = accounts;
         this.session = session;
         this.limits = limits;
+        this.authors = authors;
     }
 
     @Override @PostMapping("/registration")
@@ -47,6 +50,9 @@ public class ReaderSessionController implements IReaderSessionService {
 
     @Override @DeleteMapping("/session")
     public Response<Void> logout() {
+        // 同一浏览器的其他标签可能已登录另一位读者。拒绝旧页面的退出意图，不清除新会话。
+        var reader = session.current();
+        authors.check(reader == null ? null : InteractionAuthorGuard.reader(reader.id()));
         session.logout();
         return ok("读者账号已退出");
     }

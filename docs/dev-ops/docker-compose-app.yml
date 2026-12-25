@@ -1,27 +1,78 @@
-# /usr/local/bin/docker-compose -f /docs/dev-ops/environment/environment-docker-compose-2.4.yml up -d
-version: '3.8'
-# docker-compose -f docker-compose-app.yml up -d
-# 你需要修改system为你自身系统的仓库名
+# 在项目根目录打包，再从 docs/dev-ops 使用本文件启动。
 services:
-  blog:
-    image: system/blog:1.0
-    container_name: blog
-    restart: on-failure
-    ports:
-      - "8091:8091"
-    environment:
-      - TZ=PRC
-      - SERVER_PORT=8091
-    volumes:
-      - ./log:/data/log
-    logging:
-      driver: "json-file"
-      options:
-        max-size: "10m"
-        max-file: "3"
-    networks:
-      - my-network
+  mysql:
+    extends:
+      file: docker-compose-environment.yml
+      service: mysql
 
-networks:
-  my-network:
-    driver: bridge
+  blog:
+    image: ${BLOG_IMAGE:-system/blog-app:1.0}
+    build: ../../blog-app
+    restart: unless-stopped
+    depends_on:
+      mysql:
+        condition: service_healthy
+    environment:
+      - SPRING_PROFILES_ACTIVE=prod
+      - SERVER_FORWARD_HEADERS_STRATEGY=framework
+      - SERVER_SERVLET_SESSION_COOKIE_SECURE
+      - PERSONAL_SITE_READER_SECURE_COOKIE
+      - SPRING_DATASOURCE_URL=jdbc:mysql://mysql:3306/personal_site?characterEncoding=UTF-8&serverTimezone=UTC
+      - SPRING_DATASOURCE_USERNAME=blog
+      - PERSONAL_SITE_DB_PASSWORD=${PERSONAL_SITE_DB_PASSWORD:?请先设置博客数据库密码}
+      - PERSONAL_SITE_UPLOAD_DIR=/opt/blog/data/uploads
+      - PERSONAL_SITE_ADMIN_USERNAME
+      - PERSONAL_SITE_ADMIN_PASSWORD
+      - PERSONAL_SITE_READER_MAIL_FROM
+      - SPRING_MAIL_HOST
+      - SPRING_MAIL_PORT
+      - SPRING_MAIL_USERNAME
+      - SPRING_MAIL_PASSWORD
+      - SPRING_MAIL_PROPERTIES_MAIL_SMTP_AUTH
+      - SPRING_MAIL_PROPERTIES_MAIL_SMTP_SSL_ENABLE
+      - SPRING_MAIL_PROPERTIES_MAIL_SMTP_STARTTLS_ENABLE
+      - PERSONAL_SITE_AI_API_KEY
+      - PERSONAL_SITE_AI_MASTER_KEY
+      - PERSONAL_SITE_AI_ENDPOINT
+      - PERSONAL_SITE_AI_MODEL
+    volumes:
+      - uploads:/opt/blog/data/uploads
+      - private:/opt/blog/data/private
+      - logs:/opt/blog/data/log
+    stop_grace_period: 45s
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fsS --max-time 4 http://127.0.0.1:8091/api/v1/settings >/dev/null"]
+      interval: 5s
+      timeout: 5s
+      retries: 24
+      start_period: 20s
+
+  web:
+    image: ${NODE_IMAGE:-node:22-alpine}
+    working_dir: /app
+    command: ["node", "server.mjs"]
+    restart: unless-stopped
+    depends_on:
+      blog:
+        condition: service_healthy
+    ports: ["127.0.0.1:${BLOG_WEB_PORT:-5173}:5173"]
+    environment:
+      HOST: 0.0.0.0
+      PORT: 5173
+      BACKEND_ORIGIN: http://blog:8091
+      PUBLIC_ORIGIN: ${PUBLIC_ORIGIN:-}
+      TRUSTED_PROXY_IP: ${TRUSTED_PROXY_IP:-}
+    volumes:
+      - ${BLOG_FRONT_DIR:-../../../blog-front}/server.mjs:/app/server.mjs:ro
+      - ${BLOG_FRONT_DIR:-../../../blog-front}/public:/app/public:ro
+    healthcheck:
+      test: ["CMD", "node", "-e", "const host = new URL(process.env.PUBLIC_ORIGIN || 'http://127.0.0.1:5173').host; require('node:http').get('http://127.0.0.1:5173/api/v1/settings', {headers: {host}}, r => process.exit(r.statusCode === 200 ? 0 : 1)).on('error', () => process.exit(1))"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+
+volumes:
+  mysql-data:
+  uploads:
+  private:
+  logs:

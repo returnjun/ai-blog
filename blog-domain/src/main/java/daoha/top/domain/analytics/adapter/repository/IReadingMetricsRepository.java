@@ -11,6 +11,6 @@ public interface IReadingMetricsRepository {
     void markArticlePresent(long articleId, String visitorKey);
     void markSitePresent(String visitorKey);
     ArticleMetrics metrics(long articleId, int activeSeconds);
-    long countSiteOnline(int activeSeconds);
+    ArticleMetrics siteMetrics(int activeSeconds);
     boolean purgeExpired(int windowMinutes, int activeSeconds, int batchSize);
 }

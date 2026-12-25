@@ -14,6 +14,7 @@ import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpMethod;
 import org.springframework.http.ResponseEntity;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.transaction.support.TransactionTemplate;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -36,6 +37,7 @@ class ReadingMetricsHttpIT {
     @Autowired private JdbcTemplate jdbc;
     @Autowired private IAdminUserDao admins;
     @Autowired private AnalyticsService analytics;
+    @Autowired private TransactionTemplate transactions;
     private AdminHttpFixture author;
     private final List<String> visitors = new ArrayList<>();
 
@@ -45,13 +47,48 @@ class ReadingMetricsHttpIT {
 
     @AfterEach void removeFixture() {
         if (author != null) {
-            // 首页访客可能没有文章窗口，按本用例创建的标识清理其独立在线记录。
-            for (String visitor : visitors) {
-                jdbc.update("DELETE FROM site_presence WHERE visitor_key=SHA2(?,256)", visitor);
-            }
+            transactions.executeWithoutResult(tx -> {
+                int removed = 0;
+                for (String visitor : visitors) {
+                    jdbc.update("DELETE FROM site_presence WHERE visitor_key=SHA2(?,256)", visitor);
+                    removed += jdbc.update("DELETE FROM site_visitor WHERE visitor_key=UNHEX(SHA2(?,256))", visitor);
+                }
+                jdbc.update("UPDATE site_visitor_total SET visitor_count=visitor_count-? WHERE id=1", removed);
+            });
             jdbc.update("DELETE FROM article WHERE owner_id=?", author.id());
             author.close();
         }
+    }
+
+    @Test void uniqueVisitorsSurviveConcurrentTabsPageChangesAndPresenceCleanup() throws Exception {
+        long before = visitorCount();
+        Article post = article();
+        String first = visitor();
+        String second = visitor();
+        assertEquals(before, number(stats(post), "siteVisitors"));
+        assertEquals(before, visitorCount(), "只读请求不能计入访客");
+
+        concurrently(List.of(() -> siteHeartbeat(first), () -> siteHeartbeat(first),
+                () -> visit(post, first), () -> heartbeat(post, second), () -> siteHeartbeat(second)));
+        assertEquals(before + 2, visitorCount());
+        assertEquals(before + 2, number(siteHeartbeat(first.toUpperCase(java.util.Locale.ROOT)), "siteVisitors"));
+        assertEquals(before + 2, number(visit(post, second), "siteVisitors"));
+        assertEquals(2, storedCount(post.id));
+
+        jdbc.update("UPDATE site_presence SET last_seen_at=UTC_TIMESTAMP(6)-INTERVAL 5 MINUTE WHERE visitor_key=SHA2(?,256)", first);
+        analytics.purgeExpired();
+        assertEquals(0, jdbc.queryForObject("SELECT COUNT(*) FROM site_presence WHERE visitor_key=SHA2(?,256)", Integer.class, first));
+        assertEquals(before + 2, visitorCount());
+        assertEquals(before + 2, number(siteHeartbeat(first), "siteVisitors"));
+        assertEquals(before + 3, number(siteHeartbeat(visitor()), "siteVisitors"));
+        assertEquals(before + 3, visitorCount());
+    }
+
+    private long visitorCount() {
+        var result = ok(request(ANALYTICS + "/site", HttpMethod.GET, new HttpHeaders(), null));
+        long total = number(result, "siteVisitors");
+        assertEquals(total, jdbc.queryForObject("SELECT COUNT(*) FROM site_visitor", Long.class));
+        return total;
     }
 
     @Test void duplicateVisitsAndParallelTabsShareOneThirtyMinuteWindow() throws Exception {
@@ -119,6 +156,7 @@ class ReadingMetricsHttpIT {
     }
 
     @Test void anonymousWritesNeedAValidVisitorAndSameOrigin() {
+        long before = visitorCount();
         var article = article();
         var payload = Map.of("visitorId", visitor(), "articleSlug", article.slug);
         for (String action : List.of("/visit", "/heartbeat")) {
@@ -135,6 +173,7 @@ class ReadingMetricsHttpIT {
                 Map.of("visitorId", visitor())).getStatusCode().value());
         assertEquals(0, number(stats(article), "articleOnline"));
         assertEquals(0, storedCount(article.id));
+        assertEquals(before, visitorCount());
     }
 
     @Test void cleanupRemovesExpiredPresenceButKeepsTotalsAndUnexpiredReadWindows() {
@@ -188,11 +227,12 @@ class ReadingMetricsHttpIT {
         return ok(track("/heartbeat", article, visitor));
     }
 
-    private void siteHeartbeat(String visitor) {
+    private JsonNode siteHeartbeat(String visitor) {
         var data = ok(request(ANALYTICS + "/heartbeat", HttpMethod.POST, AdminHttpFixture.writeHeaders(),
                 Map.of("visitorId", visitor)));
         assertEquals(0, number(data, "viewCount"));
         assertEquals(0, number(data, "articleOnline"));
+        return data;
     }
 
     private ResponseEntity<JsonNode> track(String path, Article article, String visitor) {

@@ -1,7 +1,6 @@
 package daoha.top.domain.studioai;
 
 import daoha.top.domain.content.adapter.repository.IArticleHistory.Snapshot;
-import daoha.top.domain.content.model.entity.ArticleCategory;
 import daoha.top.domain.content.model.valobj.ArticleContent;
 import daoha.top.types.exception.SiteException;
 import java.time.*;
@@ -11,10 +10,10 @@ import java.util.*;
 public record ArticleEdit(String operation, Map<String,Object> fields) {
     private static final ZoneId SITE_ZONE = ZoneId.of("Asia/Shanghai");
     private static final Map<String,Set<String>> ALLOWED = Map.of(
-        "create_draft", Set.of("title","summary","bodyMarkdown","tags","articleType","category","contentDate"),
+        "create_draft", Set.of("title","summary","bodyMarkdown","tags","articleType","contentDate"),
         "update_article", Set.of("bodyMarkdown","findText","replaceWith","title","summary","tags","articleType",
-                "category","contentDate","publishedDate","visibility"),
-        "update_article_metadata", Set.of("title","summary","tags","articleType","category","contentDate","publishedDate"),
+                "contentDate","publishedDate","visibility"),
+        "update_article_metadata", Set.of("title","summary","tags","articleType","contentDate","publishedDate"),
         "change_visibility", Set.of("visibility"),
         "insert_image", Set.of("mediaId","alt","afterText"),
         "restore_article", Set.of("restoreVersion")
@@ -59,13 +58,6 @@ public record ArticleEdit(String operation, Map<String,Object> fields) {
                 || list.stream().anyMatch(t -> !(t instanceof String s) || s.length()>64))
             throw SiteException.invalid("标签最多 32 个，每个最多 64 字");
         return list.stream().map(String.class::cast).toList();
-    }
-    private Long category(Long original,List<ArticleCategory> categories) {
-        String name=text("category",null);
-        if (name==null) return original;
-        if (name.isBlank()) return null;
-        return categories.stream().filter(c -> c.name().equals(name.strip())).findFirst()
-                .orElseThrow(() -> SiteException.invalid("没有这个分类，请从现有分类中选择")).id();
     }
     private static LocalDate day(String value) {
         try {
@@ -113,19 +105,19 @@ public record ArticleEdit(String operation, Map<String,Object> fields) {
         return text("bodyMarkdown",original);
     }
 
-    Snapshot propose(Snapshot previous,List<ArticleCategory> categories,Snapshot restore,boolean preserveVisibility) {
+    Snapshot propose(Snapshot previous,Snapshot restore,boolean preserveVisibility) {
         if (restore!=null) {
             var c=restore.content();
             // 自动恢复只还原正文和元数据，不能借由旧的公开版本改变当前私密设置。
             String scope=preserveVisibility?previous.content().visibility():c.visibility();
             return new Snapshot(new ArticleContent(previous.content().slug(),c.articleType(),c.title(),c.summary(),
-                    c.bodyMarkdown(),c.categoryId(),c.coverMediaId(),c.tags(),scope,c.contentDate(),
+                    c.bodyMarkdown(),c.coverMediaId(),c.tags(),scope,c.contentDate(),
                     c.featuredRank()).validated(false),restore.publishedAt()==null?previous.publishedAt():restore.publishedAt());
         }
-        var c=creating()?new ArticleContent(null,"TECH","",null,"",null,null,List.of(),"PRIVATE",null,null):previous.content();
+        var c=creating()?new ArticleContent(null,"TECH","",null,"",null,List.of(),"PRIVATE",null,null):previous.content();
         String date=text("contentDate",null);
         var result=new ArticleContent(c.slug(),text("articleType",c.articleType()),text("title",c.title()),
-                text("summary",c.summary()),body(c.bodyMarkdown()),category(c.categoryId(),categories),c.coverMediaId(),
+                text("summary",c.summary()),body(c.bodyMarkdown()),c.coverMediaId(),
                 tags(c.tags()),text("visibility",c.visibility()),date==null?c.contentDate():date.isBlank()?null:day(date),
                 c.featuredRank()).validated(creating());
         if (result.title().isBlank() && (creating() || !c.title().isBlank())) throw SiteException.invalid("标题不能为空");

@@ -17,7 +17,7 @@ public interface IArticleDao {
      * 公开检索与归档使用相同条件。时间为 UTC，左闭右开；条件取 null 表示不限。
      * articleType 为空时展示三种文章分区，显式传入 PAGE 可检索独立页面。
      */
-    record PublicFilter(String articleType, Long categoryId, String tag, String keyword,
+    record PublicFilter(String articleType, String tag, String keyword,
                         LocalDateTime publishedFrom, LocalDateTime publishedBefore) {}
 
     record OwnedFilter(boolean inTrash, List<String> statuses, String articleType, String visibility, String title) {}
@@ -27,6 +27,8 @@ public interface IArticleDao {
 
     /** 管理详情包含回收站，以便恢复。ownerId 来自当前登录管理员。 */
     ArticlePO findOwnedById(@Param("ownerId") long ownerId, @Param("id") long id);
+
+    ArticlePO findOwnedBySlug(@Param("ownerId") long ownerId, @Param("slug") String slug);
 
     /** 先按账号和管理条件查询，再分页。offset 从 0 开始。 */
     List<ArticlePO> listOwned(@Param("ownerId") long ownerId, @Param("filter") OwnedFilter filter,

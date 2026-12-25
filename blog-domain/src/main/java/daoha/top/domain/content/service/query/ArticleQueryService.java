@@ -11,6 +11,7 @@ import java.util.Optional;
 import daoha.top.domain.content.model.valobj.ContentSlug;
 import daoha.top.domain.content.model.valobj.ArticleSearch;
 import daoha.top.types.model.PageResult;
+import org.springframework.transaction.annotation.Isolation;
 import org.springframework.transaction.annotation.Transactional;
 
 /** 校验公开文章的网址标识，并通过内容仓储读取访客可见的文章。 */
@@ -31,7 +32,7 @@ public class ArticleQueryService implements IArticleQueryService {
     }
 
     @Override
-    @Transactional(readOnly = true)
+    @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
     public PageResult<PublicArticleSummary> search(ArticleSearch filter, int page, int size) {
         return articleRepository.search(filter, ArticlePagination.offset(page, size), size);
     }

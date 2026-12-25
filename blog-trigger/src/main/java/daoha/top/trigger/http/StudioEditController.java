@@ -61,7 +61,7 @@ public class StudioEditController implements IStudioEditService {
     private Copy copy(Snapshot snapshot) {
         if (snapshot==null) return null;
         var c=snapshot.content();
-        return new Copy(c.slug(),c.title(),c.summary(),c.bodyMarkdown(),c.articleType(),c.categoryId(),c.tags(),
+        return new Copy(c.slug(),c.title(),c.summary(),c.bodyMarkdown(),c.articleType(),c.tags(),
                 c.visibility(),c.contentDate(),snapshot.publishedAt(),c.coverMediaId(),c.featuredRank());
     }
     private <T> Response<T> ok(T data) { return new Response<>("0000","成功",data); }
