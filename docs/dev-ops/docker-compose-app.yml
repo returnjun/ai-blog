@@ -64,6 +64,8 @@ services:
       TRUSTED_PROXY_IP: ${TRUSTED_PROXY_IP:-}
     volumes:
       - ${BLOG_FRONT_DIR:-../../../blog-front}/server.mjs:/app/server.mjs:ro
+      - ${BLOG_FRONT_DIR:-../../../blog-front}/seo.mjs:/app/seo.mjs:ro
+      - ${BLOG_FRONT_DIR:-../../../blog-front}/package.json:/app/package.json:ro
       - ${BLOG_FRONT_DIR:-../../../blog-front}/public:/app/public:ro
     healthcheck:
       test: ["CMD", "node", "-e", "const host = new URL(process.env.PUBLIC_ORIGIN || 'http://127.0.0.1:5173').host; require('node:http').get('http://127.0.0.1:5173/api/v1/settings', {headers: {host}}, r => process.exit(r.statusCode === 200 ? 0 : 1)).on('error', () => process.exit(1))"]

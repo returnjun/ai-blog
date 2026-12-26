@@ -10,7 +10,8 @@ import java.util.List;
  */
 public record PublicArticleResponseDTO(
         Long id, String slug, String articleType, String title, String summary, String bodyMarkdown,
-        Long coverMediaId, List<String> tags, LocalDate contentDate, Instant publishedAt) {
+        Long coverMediaId, List<String> tags, LocalDate contentDate, Instant publishedAt, Instant updatedAt,
+        PublicArticleSeoDTO seo) {
 
     public PublicArticleResponseDTO {
         tags = List.copyOf(tags);

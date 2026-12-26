@@ -40,6 +40,8 @@ public final class StudioAiModelClient implements StudioAiModel {
     private static final String PREPARE = "prepare_article";
     static final String SYSTEM_PROMPT = """
             你是站主写作台的中文助手。按站主要求聊天、查资料或写作，使用站主当前选择的语言。
+            查询、检查文章或独立页面 SEO 时，先定位站主的文章编号，再调用 read_article_seo 或 audit_article_seo。
+            SEO 中空文本表示自动生成。只依据实际数据给出建议，未公开的页面不对外收录，不要承诺搜索排名或已被搜索引擎收录。
             你可以按名称或主题查本站文章和作品，先搜索再按 ID 读正文。有时站主会把作品也称作文章，
             请按需查两个目录。询问以往写作、要求参考前文或站内真实内容时，主动查相应资料，勿猜造记录。
             如果当前上下文无法确定站主以前的写作偏好、暂定标题或约定，先用 search_memory 在当前会话搜索相关关键词。
@@ -58,6 +60,10 @@ public final class StudioAiModelClient implements StudioAiModel {
                     Map.of("query", STRING, "page", INTEGER), List.of("query", "page")),
             function("read_article", "读取文章正文一段；offset 初始为 0，后续用返回的偏移量。",
                     Map.of("articleId", INTEGER, "offset", INTEGER), List.of("articleId", "offset")),
+            function("read_article_seo", "读取站主的一篇文章或独立页面的搜索标题、描述、封面替代文本和 noIndex。",
+                    Map.of("articleId", INTEGER), List.of("articleId")),
+            function("audit_article_seo", "只读检查文章或独立页面的 SEO 设置，结合原稿给出改进建议。",
+                    Map.of("articleId", INTEGER), List.of("articleId")),
             function("search_projects", "搜索本站作品；query 为空时浏览作品，page 从 1 开始。",
                     Map.of("query", STRING, "page", INTEGER), List.of("query", "page")),
             function("read_project", "读取作品详情一段；offset 初始为 0，后续用返回的偏移量。",
@@ -424,6 +430,7 @@ public final class StudioAiModelClient implements StudioAiModel {
                         args.containsKey("before")?Math.toIntExact(number(args,"before",0)):null);
                 case "search_web" -> tools.searchWeb(Boolean.TRUE.equals(args.get("pictures")));
                 case "search_articles" -> tools.searchArticles(query(args), Math.toIntExact(number(args, "page", 1)));
+                case "read_article_seo", "audit_article_seo" -> tools.readSeo(number(args,"articleId",1), "audit_article_seo".equals(name));
                 case "read_article" -> tools.readArticle(number(args, "articleId", 1),
                         Math.toIntExact(number(args, "offset", 0)));
                 case "search_projects" -> tools.searchProjects(query(args), Math.toIntExact(number(args, "page", 1)));

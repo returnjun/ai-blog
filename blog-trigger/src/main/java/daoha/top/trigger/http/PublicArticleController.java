@@ -2,12 +2,14 @@ package daoha.top.trigger.http;
 
 import daoha.top.api.IPublicArticleService;
 import daoha.top.api.dto.PublicArticleResponseDTO;
+import daoha.top.api.dto.PublicArticleSeoDTO;
 import daoha.top.api.dto.PageDTO;
 import daoha.top.api.dto.PublicArticleSummaryDTO;
 import daoha.top.api.response.Response;
 import daoha.top.domain.content.model.entity.PublicArticleEntity;
 import daoha.top.domain.content.model.entity.PublicArticleSummary;
 import daoha.top.domain.content.model.valobj.ArticleSearch;
+import daoha.top.domain.content.model.valobj.ArticleSeo;
 import daoha.top.domain.content.service.IArticleQueryService;
 import daoha.top.domain.content.service.InvalidArticleSlugException;
 import daoha.top.types.enums.ResponseCode;
@@ -52,13 +54,18 @@ public class PublicArticleController implements IPublicArticleService {
     private PublicArticleResponseDTO dto(PublicArticleEntity article) {
         return new PublicArticleResponseDTO(article.id(), article.slug(), article.articleType(), article.title(),
                 article.summary(), article.bodyMarkdown(), article.coverMediaId(),
-                article.tags(), article.contentDate(), article.publishedAt());
+                article.tags(), article.contentDate(), article.publishedAt(), article.updatedAt(), seo(article.seo()));
     }
 
     private PublicArticleSummaryDTO summary(PublicArticleSummary article) {
         return new PublicArticleSummaryDTO(article.id(), article.slug(), article.articleType(), article.title(),
                 article.summary(), article.coverMediaId(), article.tags(),
-                article.contentDate(), article.publishedAt());
+                article.contentDate(), article.publishedAt(), article.updatedAt(), seo(article.seo()));
+    }
+
+    private PublicArticleSeoDTO seo(ArticleSeo fields) {
+        if (fields == null || fields.automatic()) return null;
+        return new PublicArticleSeoDTO(fields.title(), fields.description(), fields.coverAlt(), fields.noIndex());
     }
 
     @ExceptionHandler(InvalidArticleSlugException.class)

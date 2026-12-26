@@ -13,10 +13,11 @@ import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.util.HexFormat;
 import java.util.Locale;
+import java.util.UUID;
 import java.util.regex.Pattern;
 import org.springframework.web.bind.annotation.*;
 
-/** 仅接收随机浏览器标识，仓储使用摘要，无需账户或 IP。 */
+/** 通过随机浏览器标识和公开页面路径统计访问，无需账户或 IP。 */
 @RestController
 @RequestMapping("/api/v1/analytics")
 public class ReadingMetricsController implements IReadingMetricsService {
@@ -31,7 +32,8 @@ public class ReadingMetricsController implements IReadingMetricsService {
     @Override @GetMapping("/site")
     public Response<SiteStats> site() {
         var metrics = analytics.siteMetrics();
-        return new Response<>("0000", "成功", new SiteStats(metrics.siteOnline(), metrics.siteVisitors()));
+        return new Response<>("0000", "成功", new SiteStats(metrics.siteOnline(), metrics.siteVisitors(),
+                metrics.siteViews(), metrics.homeViews(), metrics.articleViews()));
     }
 
     @Override @GetMapping("/articles/{slug}")
@@ -41,7 +43,10 @@ public class ReadingMetricsController implements IReadingMetricsService {
 
     @Override @PostMapping("/visit")
     public Response<ArticleStats> visit(@RequestBody Activity input) {
-        return snapshot(analytics.visit(input.articleSlug(), digest(input.visitorId())));
+        String view = input.pageViewId();
+        if (view != null && !UUID_V4.matcher(view).matches()) throw SiteException.invalid("页面浏览标识格式无效");
+        return snapshot(analytics.visit(input.articleSlug(), digest(input.visitorId()),
+                view == null ? null : UUID.fromString(view), input.pagePath()));
     }
 
     @Override @PostMapping("/heartbeat")
@@ -51,7 +56,7 @@ public class ReadingMetricsController implements IReadingMetricsService {
 
     private static Response<ArticleStats> snapshot(ArticleMetrics metrics) {
         return new Response<>("0000", "成功", new ArticleStats(metrics.viewCount(), metrics.articleOnline(),
-                metrics.siteOnline(), metrics.siteVisitors()));
+                metrics.siteOnline(), metrics.siteVisitors(), metrics.siteViews(), metrics.homeViews(), metrics.articleViews()));
     }
 
     private static String digest(String id) {

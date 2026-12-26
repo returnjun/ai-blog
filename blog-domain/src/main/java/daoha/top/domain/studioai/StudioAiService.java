@@ -38,12 +38,14 @@ public class StudioAiService {
     private final StudioEditService edits;
     private final StudioWebSearch web;
     private final StudioAgentService agent;
+    private final StudioArticleSeo articleSeo;
     private final StudioAiConversationService conversations;
 
     public StudioAiService(StudioAiStore store, StudioGatewayService gateways, ArticleManagementService articles,
                            MediaLibraryService library, IMediaAssetRepository assets, StudioAiAttachments attachments,
                            TransactionTemplate transactions, StudioEditService edits, StudioWebSearch web, StudioAgentService agent,
-                           StudioAiConversationService conversations) {
+                           StudioAiConversationService conversations, StudioArticleSeo articleSeo) {
+        this.articleSeo = articleSeo;
         this.store = store;
         this.gateways = gateways;
         this.articles = articles;
@@ -299,6 +301,7 @@ public class StudioAiService {
         return new StudioAiModel.Tools() {
             private final Map<Boolean,String> results = new HashMap<>();
             private final Set<StudioAiModel.ArticleRead> reads = new HashSet<>();
+            private final Map<Long, Long> seoVersions = new HashMap<>();
             public boolean webAllowed() { return searchTerm!=null; }
             public String searchWeb(boolean pictures) {
                 if (!webAllowed()) return "尚未授权联网检索";
@@ -321,8 +324,16 @@ public class StudioAiService {
                 reads.add(new StudioAiModel.ArticleRead(articleId,article.getIntValue("version")));
                 return text;
             }
+            public String readSeo(long articleId, boolean audit) {
+                var current=articleSeo.read(owner,articleId,audit);
+                reads.add(new StudioAiModel.ArticleRead(articleId,current.version()));
+                seoVersions.put(articleId,current.settings().version());
+                return current.json();
+            }
             public Optional<StudioAiModel.ArticleRead> singleArticleRead() {
-                return reads.size()==1 ? reads.stream().findFirst() : Optional.empty();
+                if (reads.size()!=1) return Optional.empty();
+                var one=reads.iterator().next();
+                return Optional.of(new StudioAiModel.ArticleRead(one.id(),one.version(),seoVersions.get(one.id())));
             }
             public String searchProjects(String query, int page) { return store.searchProjects(owner, query, page); }
             public String readProject(long projectId, int offset) { return store.readProject(owner, projectId, offset); }

@@ -81,7 +81,10 @@ class PublicArticleHttpIT {
         Set<String> actualFields = new HashSet<>();
         data.fieldNames().forEachRemaining(actualFields::add);
         assertEquals(Set.of("id", "slug", "articleType", "title", "summary", "bodyMarkdown",
-                "coverMediaId", "tags", "contentDate", "publishedAt"), actualFields);
+                "coverMediaId", "tags", "contentDate", "publishedAt", "updatedAt", "seo"), actualFields);
+        assertTrue(data.path("seo").isNull());
+        assertEquals(jdbc.queryForObject("SELECT updated_at FROM article WHERE id=?", LocalDateTime.class, articleId)
+                .toInstant(ZoneOffset.UTC), Instant.parse(data.path("updatedAt").asText()));
         assertTrue(data.path("id").isIntegralNumber());
         assertEquals(articleId.longValue(), data.path("id").longValue());
         assertEquals(token, data.path("slug").textValue());

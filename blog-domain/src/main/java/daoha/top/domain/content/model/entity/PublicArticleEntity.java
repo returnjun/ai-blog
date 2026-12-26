@@ -1,5 +1,6 @@
 package daoha.top.domain.content.model.entity;
 
+import daoha.top.domain.content.model.valobj.ArticleSeo;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.util.List;
@@ -18,7 +19,9 @@ public record PublicArticleEntity(
         Long coverMediaId,
         List<String> tags,
         LocalDate contentDate,
-        Instant publishedAt) {
+        Instant publishedAt,
+        Instant updatedAt,
+        ArticleSeo seo) {
 
     public PublicArticleEntity {
         tags = List.copyOf(tags);

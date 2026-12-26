@@ -24,6 +24,12 @@
         <result column="deleted_at" property="deletedAt"/>
         <result column="created_at" property="createdAt"/>
         <result column="updated_at" property="updatedAt"/>
+        <result column="seo_title" property="seoTitle"/>
+        <result column="seo_description" property="seoDescription"/>
+        <result column="cover_alt" property="coverAlt"/>
+        <result column="no_index" property="noIndex"/>
+        <result column="seo_version" property="seoVersion"/>
+        <result column="seo_updated_at" property="seoUpdatedAt"/>
     </resultMap>
 
     <sql id="columns">
@@ -82,12 +88,22 @@
         status = 'PUBLISHED' AND visibility = 'PUBLIC' AND deleted_at IS NULL
     </sql>
 
+    <!-- 同一查询读取当前展示设置。设置表每篇至多一行，不会改变列表分页或排序。 -->
+    <sql id="seoColumns">
+        seo_title, seo_description, cover_alt, no_index, seo_version, seo_updated_at
+    </sql>
+    <sql id="publicSource">
+        FROM article LEFT JOIN article_seo ON article_seo.article_id = article.id
+    </sql>
+
     <select id="findPublicById" resultMap="ArticleMap">
-        SELECT <include refid="columns"/> FROM article WHERE <include refid="publicVisibility"/> AND id = #{id}
+        SELECT <include refid="columns"/>, <include refid="seoColumns"/> <include refid="publicSource"/>
+        WHERE <include refid="publicVisibility"/> AND id = #{id}
     </select>
 
     <select id="findPublicBySlug" resultMap="ArticleMap">
-        SELECT <include refid="columns"/> FROM article WHERE <include refid="publicVisibility"/> AND slug = #{slug}
+        SELECT <include refid="columns"/>, <include refid="seoColumns"/> <include refid="publicSource"/>
+        WHERE <include refid="publicVisibility"/> AND slug = #{slug}
     </select>
 
     <sql id="publicFilter">
@@ -108,17 +124,18 @@
     </sql>
 
     <sql id="publicPage">
-        FROM article WHERE <include refid="publicFilter"/>
+        <include refid="publicSource"/> WHERE <include refid="publicFilter"/>
         ORDER BY published_at DESC, id DESC LIMIT #{limit} OFFSET #{offset}
     </sql>
 
     <select id="listPublic" resultMap="ArticleMap">
-        SELECT <include refid="columns"/> <include refid="publicPage"/>
+        SELECT <include refid="columns"/>, <include refid="seoColumns"/> <include refid="publicPage"/>
     </select>
 
     <!-- 即使按正文关键词检索，也只向列表调用者传输这些列。 -->
     <select id="listPublicSummaries" resultMap="ArticleMap">
-        SELECT id, slug, article_type, title, summary, cover_media_id, tags, content_date, published_at
+        SELECT id, slug, article_type, title, summary, cover_media_id, tags, content_date, published_at, updated_at,
+               <include refid="seoColumns"/>
         <include refid="publicPage"/>
     </select>
 
@@ -127,7 +144,7 @@
     </select>
 
     <select id="listPublicFeatured" resultMap="ArticleMap">
-        SELECT <include refid="columns"/> FROM article
+        SELECT <include refid="columns"/>, <include refid="seoColumns"/> <include refid="publicSource"/>
         WHERE <include refid="publicVisibility"/> AND article_type != 'PAGE' AND featured_rank IS NOT NULL
         ORDER BY featured_rank, published_at DESC, id DESC LIMIT #{limit}
     </select>

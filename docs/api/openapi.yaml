@@ -17,10 +17,12 @@ tags:
   - name: AI 写作助手
   - name: 站点设置
   - name: 文章
+  - name: 文章 SEO
   - name: 作品
   - name: 工具
   - name: 媒体
   - name: 相册
+  - name: 友链
   - name: 创作足迹
 paths:
   /api/v1/activity:
@@ -46,6 +48,90 @@ paths:
         '400': {$ref: '#/components/responses/Error400'}
         '401': {$ref: '#/components/responses/Error401'}
         '403': {$ref: '#/components/responses/Error403'}
+  /api/v1/friend-links:
+    get:
+      operationId: listPublicFriendLinks
+      tags: [友链]
+      summary: 读取首页公开友链
+      description: 仅列出 visible 为 true 的友链。先按 sortOrder 升序，同一排序值按 id 升序。无公开友链时 data 为空数组。
+      security: []
+      responses:
+        '200': {$ref: '#/components/responses/OkPublicFriendLinks'}
+        '403': {$ref: '#/components/responses/Error403'}
+  /api/v1/admin/friend-links:
+    get:
+      operationId: listAdminFriendLinks
+      tags: [友链]
+      summary: 读取当前站主的全部友链
+      description: 包含已隐藏的友链，按 sortOrder 和 id 依次升序排列。修改和删除须使用对应记录的最新 version。
+      security: [{adminSession: []}]
+      responses:
+        '200': {$ref: '#/components/responses/OkAdminFriendLinks'}
+        '401': {$ref: '#/components/responses/Error401'}
+        '403': {$ref: '#/components/responses/Error403'}
+    post:
+      operationId: createFriendLink
+      tags: [友链]
+      summary: 添加友链
+      description: 新建时可省略 version 或填 0。默认在首页显示，若要先隐藏请传 visible 为 false。同一站主已添加过该网址时返回 409，隐藏的友链也参与判重。
+      security: [{adminSession: []}]
+      parameters:
+        - {$ref: '#/components/parameters/WriteHeader'}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              allOf:
+                - {$ref: '#/components/schemas/FriendLinkInput'}
+                - type: object
+                  properties:
+                    version: {type: integer, format: int64, enum: [0]}
+      responses:
+        '200': {$ref: '#/components/responses/OkAdminFriendLink'}
+        '400': {$ref: '#/components/responses/Error400'}
+        '401': {$ref: '#/components/responses/Error401'}
+        '403': {$ref: '#/components/responses/Error403'}
+        '409': {$ref: '#/components/responses/Error409'}
+  /api/v1/admin/friend-links/{id}:
+    parameters:
+      - {$ref: '#/components/parameters/Id'}
+    put:
+      operationId: replaceFriendLink
+      tags: [友链]
+      summary: 编辑友链、调整排序或切换首页显示状态
+      description: 完整替换本人友链。仅修改排序或显示状态时也要回填其他字段，省略 description 会清空简介。记录不存在或不属于本人返回 404，网址重复或版本冲突返回 409。
+      security: [{adminSession: []}]
+      parameters:
+        - {$ref: '#/components/parameters/WriteHeader'}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/FriendLinkUpdate'}
+      responses:
+        '200': {$ref: '#/components/responses/OkAdminFriendLink'}
+        '400': {$ref: '#/components/responses/Error400'}
+        '401': {$ref: '#/components/responses/Error401'}
+        '403': {$ref: '#/components/responses/Error403'}
+        '404': {$ref: '#/components/responses/Error404'}
+        '409': {$ref: '#/components/responses/Error409'}
+    delete:
+      operationId: deleteFriendLink
+      tags: [友链]
+      summary: 删除本人友链
+      description: 成功后永久移除记录。若只需暂时从首页撤下，请改用 PUT 将 visible 设为 false。记录不存在或不属于本人返回 404，版本冲突返回 409。
+      security: [{adminSession: []}]
+      parameters:
+        - {$ref: '#/components/parameters/WriteHeader'}
+        - {name: version, in: query, required: true, description: 要删除的友链的最新版本号。, schema: {type: integer, format: int64, minimum: 1}}
+      responses:
+        '200': {$ref: '#/components/responses/OkVoid'}
+        '400': {$ref: '#/components/responses/Error400'}
+        '401': {$ref: '#/components/responses/Error401'}
+        '403': {$ref: '#/components/responses/Error403'}
+        '404': {$ref: '#/components/responses/Error404'}
+        '409': {$ref: '#/components/responses/Error409'}
   /api/v1/albums:
     get:
       operationId: listPublicAlbums
@@ -797,7 +883,7 @@ paths:
       operationId: submitFirstStudioAiTask
       tags: [AI 写作助手]
       summary: 创建会话并在同一事务中受理首条后台任务
-      description: 返回 202 时已保存请求。离开页面不会取消任务。重复提交相同 requestId 和内容不会重复建会话或发布。
+      description: 返回 202 时已保存请求，离开页面不会取消任务。相同 requestId 和内容不会重复建会话或执行写入。SEO 查询、检查和修改均可通过 AUTO 提交，处理结果请查看任务及会话回复。
       security: [{adminSession: []}]
       parameters: [{$ref: '#/components/parameters/WriteHeader'}]
       requestBody: {$ref: '#/components/requestBodies/StudioAiTaskSubmission'}
@@ -805,6 +891,7 @@ paths:
         '202': {$ref: '#/components/responses/StudioAiTaskResult'}
         '400': {$ref: '#/components/responses/Error400'}
         '401': {$ref: '#/components/responses/Error401'}
+        '403': {$ref: '#/components/responses/Error403'}
         '409': {$ref: '#/components/responses/Error409'}
   /api/v1/admin/ai/tasks/{key}:
     parameters: [{$ref: '#/components/parameters/StudioAiTaskKey'}]
@@ -821,13 +908,16 @@ paths:
     post:
       operationId: submitStudioAiTask
       tags: [AI 写作助手]
-      summary: 在已有会话中受理后台聊天或发布
+      summary: 在已有会话中受理对话或站主管理任务
+      description: 使用 AUTO 可在原会话中继续处理同一篇文章或独立页面的 SEO。收到 202 后按 requestId 查询任务，再读取会话回复确认写入结果。
       security: [{adminSession: []}]
       parameters: [{$ref: '#/components/parameters/WriteHeader'}]
       requestBody: {$ref: '#/components/requestBodies/StudioAiTaskSubmission'}
       responses:
         '202': {$ref: '#/components/responses/StudioAiTaskResult'}
         '400': {$ref: '#/components/responses/Error400'}
+        '401': {$ref: '#/components/responses/Error401'}
+        '403': {$ref: '#/components/responses/Error403'}
         '404': {$ref: '#/components/responses/Error404'}
         '409': {$ref: '#/components/responses/Error409'}
   /api/v1/admin/ai/conversations/{id}/tasks/{key}:
@@ -867,8 +957,10 @@ paths:
     post:
       operationId: sendStudioAiMessage
       tags: [AI 写作助手]
-      summary: 发送对话消息或生成并发布文章
+      summary: 同步发送消息并获取处理后的会话
       description: >-
+        AUTO 根据站主的自然语言要求选择操作，支持查询、检查和修改单篇文章或独立页面的 SEO。只提建议时不写入。
+        修改前核对文章与 SEO 两个版本，目标不明确或版本已变化时查看助手回复，必要时重新读取并说明要求。
         CHAT 返回对话回复。PUBLISH 生成并公开发布所选类型的文章，将本轮所选图片设为公开并插入正文，首张用作封面。
         私有文件不会随文章开放下载。客户端等待本轮处理结束后收到完整会话。重试时沿用原 requestId、正文、图片和文件的顺序、动作、类型和模型。
         已完成的请求直接返回当前会话。会话正忙、相同标识对应不同内容或旧请求处理权过期时返回 409。
@@ -903,12 +995,12 @@ paths:
     get:
       operationId: getSitePresence
       tags: [阅读统计]
-      summary: 获取全站在线人数与累计访客数
-      description: 在线统计最近 90 秒，累计访客从启用统计时起按浏览器去重。查询无需访客标识，不更新任何计数。
+      summary: 获取全站在线人数、累计访客人次、累计浏览量及首页与文章分项
+      description: 在线统计最近 90 秒。每个站点自然日，同一浏览器在全站记 1 人次、首页和每篇文章各记 1 次。读取快照无需访客标识，不更新任何计数。
       security: []
       responses:
         '200':
-          description: 全站在线和累计访客快照。
+          description: 全站在线、累计访客和累计浏览量快照。
           content:
             application/json:
               schema:
@@ -918,7 +1010,7 @@ paths:
                   code: {type: string, enum: ['0000']}
                   info: {type: string}
                   data: {$ref: '#/components/schemas/SitePresence'}
-              example: {code: '0000', info: 成功, data: {siteOnline: 7, siteVisitors: 158}}
+              example: {code: '0000', info: 成功, data: {siteOnline: 7, siteVisitors: 158, siteViews: 571, homeViews: 116, articleViews: 388}}
   /api/v1/analytics/articles/{slug}:
     get:
       operationId: getArticleMetrics
@@ -936,8 +1028,8 @@ paths:
     post:
       operationId: recordArticleVisit
       tags: [阅读统计]
-      summary: 记录一次公开文章访问并刷新在线时间
-      description: 正文在可见页面显示后上报。按文章和浏览器去重，距离上次成功计入满 30 分钟才能再加一次。重复上报仍刷新本文和全站在线时间。浏览器首次在全站上报时也计入累计访客。
+      summary: 记录一次公开页面浏览并刷新在线时间
+      description: 公开页面成功显示且可见后上报。每次打开或刷新生成新的 pageViewId，重试沿用原编号，24 小时内同一编号只处理一次。每个站点自然日同一浏览器在全站最多计 1 人次。首页最多计 1 次浏览。文章详情传 articleSlug，按文章编号每天各计 1 次，同时增加单篇阅读、文章阅读总量和累计浏览。其他页面只统计访客及在线。旧客户端未传路径时按 articleSlug 对应的文章或首页归并。
       security: []
       parameters:
         - {$ref: '#/components/parameters/WriteHeader'}
@@ -947,11 +1039,18 @@ paths:
           application/json:
             schema:
               type: object
-              required: [visitorId, articleSlug]
+              required: [visitorId]
+              anyOf:
+                - required: [pageViewId]
+                - required: [articleSlug]
               properties:
                 visitorId: {$ref: '#/components/schemas/AnalyticsVisitorId'}
+                pageViewId: {$ref: '#/components/schemas/AnalyticsPageViewId'}
+                pagePath:
+                  type: string
+                  description: 当前公开页面的站内路径，首页为 /，不含查询串和锚点。提供 articleSlug 时必须匹配对应文章路径。
                 articleSlug: {$ref: '#/components/schemas/AnalyticsArticleSlug'}
-            example: {visitorId: '67ef4c17-bed4-48c8-ab42-89e306dda458', articleSlug: reading-notes}
+              example: {visitorId: '67ef4c17-bed4-48c8-ab42-89e306dda458', pageViewId: 'b4cc68b7-43f2-4cc4-b170-3963d2a67956', pagePath: '/articles/reading-notes', articleSlug: reading-notes}
       responses:
         '200': {$ref: '#/components/responses/OkArticleMetrics'}
         '400': {$ref: '#/components/responses/Error400'}
@@ -962,7 +1061,7 @@ paths:
       operationId: updateVisitorPresence
       tags: [阅读统计]
       summary: 刷新当前浏览器的在线时间
-      description: 公开文章页携带 articleSlug，其他公开页面省略它。心跳刷新在线时间，首次上报的浏览器计入累计访客，不增加文章阅读量。省略 articleSlug 时返回的 viewCount 和 articleOnline 均为 0。
+      description: 公开文章页携带 articleSlug，其他公开页面省略它。心跳只刷新在线时间，不增加访客人次、文章阅读量或全站浏览量。省略 articleSlug 时返回的 viewCount 和 articleOnline 均为 0。
       security: []
       parameters:
         - {$ref: '#/components/parameters/WriteHeader'}
@@ -1806,13 +1905,80 @@ paths:
                 summary: 用于 media_default_storage
                 value:
                   value: LOCAL
+  /api/v1/seo/redirects/{slug}:
+    get:
+      operationId: resolvePublicArticleRedirect
+      tags: [文章 SEO]
+      summary: 由曾经公开过的旧地址查询当前文章网址标识
+      description: >-
+        仅查询文章和独立页面，直接返回目标当前的 slug，由调用方决定是否跳转。此接口自身返回 JSON。
+        仅记录迁移时公开或此后公开过的地址。地址无效、无公开历史、仍被任一文章占用，或目标现为私密、草稿、下线、已回收或已删除时均返回 404。
+      security: []
+      parameters:
+        - {$ref: '#/components/parameters/Slug'}
+      responses:
+        '200':
+          description: 历史地址对应的最新公开目标。
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [code, info, data]
+                properties:
+                  code: {type: string, enum: ['0000']}
+                  info: {type: string}
+                  data:
+                    type: object
+                    required: [slug]
+                    properties:
+                      slug: {type: string, maxLength: 160, pattern: '^[a-z0-9]+(?:-[a-z0-9]+)*$'}
+        '404': {$ref: '#/components/responses/Error404'}
+  /api/v1/admin/articles/{id}/seo:
+    parameters:
+      - {$ref: '#/components/parameters/Id'}
+    get:
+      operationId: getAdminArticleSeo
+      tags: [文章 SEO]
+      summary: 读取本人文章或独立页面的 SEO 设置与独立版本
+      description: 支持未回收的草稿、已发布和已下线内容，包括私密内容。首次读取时三个文本均为空字符串，noIndex 为 false，version 为 0。文章不存在、已回收或不属于本人均返回 404。
+      security: [{adminSession: []}]
+      responses:
+        '200': {$ref: '#/components/responses/OkAdminArticleSeo'}
+        '400': {$ref: '#/components/responses/Error400'}
+        '401': {$ref: '#/components/responses/Error401'}
+        '403': {$ref: '#/components/responses/Error403'}
+        '404': {$ref: '#/components/responses/Error404'}
+    put:
+      operationId: replaceAdminArticleSeo
+      tags: [文章 SEO]
+      summary: 完整替换本人文章或独立页面的 SEO 设置
+      description: >-
+        使用 SEO 接口返回的最新 version，每次保存成功后加 1。正文、文章版本、文章更新时间、发布状态和可见性保持不变。
+        清空、传 null 或省略任一文本均使该项恢复自动。省略 noIndex 或传 null 时按 false 保存，若要保留已有设置需显式回填。
+        版本缺失、为负或字段超长返回 400，版本冲突返回 409。文章不存在、已回收或不属于本人返回 404。
+      security: [{adminSession: []}]
+      parameters:
+        - {$ref: '#/components/parameters/WriteHeader'}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/ArticleSeoInput'}
+            example: {title: '', description: '', coverAlt: '', noIndex: false, version: 1}
+      responses:
+        '200': {$ref: '#/components/responses/OkAdminArticleSeo'}
+        '400': {$ref: '#/components/responses/Error400'}
+        '401': {$ref: '#/components/responses/Error401'}
+        '403': {$ref: '#/components/responses/Error403'}
+        '404': {$ref: '#/components/responses/Error404'}
+        '409': {$ref: '#/components/responses/Error409'}
   /api/v1/articles:
     get:
       tags:
         - 文章
       operationId: listPublicArticles
       summary: 分页查看公开文章
-      description: 只显示已发布、公开且未回收的内容。按文章发布时间和 ID 倒序，同一请求的筛选条件共同生效。
+      description: 只显示已发布、公开且未回收的内容。按文章发布时间和 ID 倒序，同一请求的筛选条件共同生效。每项返回 seo 和 updatedAt，noIndex 不改变站内可见性或排序。
       parameters:
         - name: type
           in: query
@@ -1856,7 +2022,9 @@ paths:
         - 文章
       operationId: getPublicArticle
       summary: 按 slug 获取文章正文
-      description: slug 最长 160。私密、草稿、下线、回收和不存在返回同一 404，非法 slug 返回 400。关于我页面读取 /api/v1/articles/about。
+      description: >-
+        slug 最长 160。私密、草稿、下线、回收和不存在返回同一 404，非法 slug 返回 400。关于我页面读取 /api/v1/articles/about。
+        搜索展示设置在 seo 中返回，正文标题和摘要仍保留原值。旧地址返回 404 时可通过 GET /api/v1/seo/redirects/{slug} 查询当前公开目标。
       parameters:
         - $ref: '#/components/parameters/Slug'
       responses:
@@ -2590,9 +2758,11 @@ components:
   requestBodies:
     StudioAiTaskSubmission:
       required: true
+      description: 首次和后续任务共用同一消息结构。通过 AUTO 操作 SEO 时，在 content 写明文章编号或明确的文章标题及要求。
       content:
         application/json:
           schema: {$ref: '#/components/schemas/StudioAiSend'}
+          example: {requestId: '8abeeb21-6628-447f-a1b7-369956d4a216', action: AUTO, content: '检查文章 #12 的 SEO，只给建议。'}
   securitySchemes:
     readerSession:
       type: apiKey
@@ -2745,6 +2915,46 @@ components:
               code: {type: string, enum: ['0000']}
               info: {type: string}
               data: {$ref: '#/components/schemas/StudioActivity'}
+    OkPublicFriendLinks:
+      description: 首页可展示的友链，仅含名称、地址和简介。
+      headers:
+        Cache-Control: {schema: {type: string, enum: [no-store]}}
+      content:
+        application/json:
+          schema:
+            type: object
+            required: [code, info, data]
+            properties:
+              code: {type: string, enum: ['0000']}
+              info: {type: string}
+              data: {type: array, items: {$ref: '#/components/schemas/PublicFriendLink'}}
+          example: {code: '0000', info: 成功, data: []}
+    OkAdminFriendLinks:
+      description: 本人全部友链及各自的显示状态、排序和版本。
+      headers:
+        Cache-Control: {schema: {type: string, enum: [no-store]}}
+      content:
+        application/json:
+          schema:
+            type: object
+            required: [code, info, data]
+            properties:
+              code: {type: string, enum: ['0000']}
+              info: {type: string}
+              data: {type: array, items: {$ref: '#/components/schemas/AdminFriendLink'}}
+    OkAdminFriendLink:
+      description: 保存后的完整友链，包含规范化网址和最新版本。
+      headers:
+        Cache-Control: {schema: {type: string, enum: [no-store]}}
+      content:
+        application/json:
+          schema:
+            type: object
+            required: [code, info, data]
+            properties:
+              code: {type: string, enum: ['0000']}
+              info: {type: string}
+              data: {$ref: '#/components/schemas/AdminFriendLink'}
     OkAlbumList:
       description: 相册摘要数组，按更新时间、相册编号倒序排列。
       content:
@@ -2804,7 +3014,7 @@ components:
               info: {type: string}
               data: {$ref: '#/components/schemas/StudioAiDetail'}
     OkArticleMetrics:
-      description: 当前文章阅读量、本文在线和全站在线快照。
+      description: 当前文章阅读量、本文在线和全站统计快照。
       content:
         application/json:
           schema:
@@ -2814,7 +3024,7 @@ components:
               code: {type: string, enum: ['0000']}
               info: {type: string}
               data: {$ref: '#/components/schemas/ArticleMetrics'}
-          example: {code: '0000', info: 成功, data: {viewCount: 42, articleOnline: 2, siteOnline: 7, siteVisitors: 158}}
+          example: {code: '0000', info: 成功, data: {viewCount: 42, articleOnline: 2, siteOnline: 7, siteVisitors: 158, siteViews: 571, homeViews: 116, articleViews: 388}}
     OkAdminReader:
       description: 供站主查看的已验证读者资料及其当前账号状态。
       content:
@@ -3329,6 +3539,20 @@ components:
                 type: string
               data:
                 $ref: '#/components/schemas/EnabledMediaStores'
+    OkAdminArticleSeo:
+      description: 站主当前完整 SEO 设置和独立版本。清空文本后版本继续递增。
+      headers:
+        Cache-Control: {schema: {type: string, enum: [no-store]}}
+      content:
+        application/json:
+          schema:
+            type: object
+            required: [code, info, data]
+            properties:
+              code: {type: string, enum: ['0000']}
+              info: {type: string}
+              data: {$ref: '#/components/schemas/AdminArticleSeo'}
+          example: {code: '0000', info: 成功, data: {title: '', description: '', coverAlt: '', noIndex: false, version: 0}}
     OkPagePublicArticleSummary:
       description: 操作成功
       content:
@@ -3706,6 +3930,42 @@ components:
                         code: {type: string}
                         label: {type: string}
                         count: {type: integer, format: int64, minimum: 1}
+    FriendLinkFields:
+      type: object
+      required: [name, url]
+      properties:
+        name: {type: string, minLength: 1, maxLength: 60, description: 单行网站名称，去除首尾空白后不能为空。}
+        url:
+          type: string
+          maxLength: 1000
+          description: 完整的 HTTP 或 HTTPS 地址，禁止包含账号和密码。协议与域名转为小写，省略默认端口和根路径的单个斜杠。其他路径、查询参数和片段保留原有大小写及转义。
+        description: {type: string, maxLength: 160, description: 可选的网站简介，去除首尾空白，未填写时为空字符串。}
+    PublicFriendLink:
+      allOf:
+        - {$ref: '#/components/schemas/FriendLinkFields'}
+        - type: object
+          required: [description]
+    FriendLinkInput:
+      allOf:
+        - {$ref: '#/components/schemas/FriendLinkFields'}
+        - type: object
+          properties:
+            sortOrder: {type: integer, minimum: 0, maximum: 9999, description: 数字越小越靠前，新建时默认 0。}
+            visible: {type: boolean, description: true 在首页显示，false 仅本人可管理。新建时默认 true。}
+    FriendLinkUpdate:
+      allOf:
+        - {$ref: '#/components/schemas/FriendLinkInput'}
+        - type: object
+          required: [sortOrder, visible, version]
+          properties:
+            version: {type: integer, format: int64, minimum: 1, description: 当前记录版本，新建成功为 1，每次保存成功后加 1。}
+    AdminFriendLink:
+      allOf:
+        - {$ref: '#/components/schemas/FriendLinkUpdate'}
+        - type: object
+          required: [id, description]
+          properties:
+            id: {type: integer, format: int64, minimum: 1, description: 站主编辑和删除时使用的友链编号。}
     AlbumPhoto:
       type: object
       required: [mediaId]
@@ -3845,8 +4105,8 @@ components:
         conversationId: {type: integer, format: int64}
         requestId: {type: string, format: uuid}
         state: {type: string, enum: [QUEUED, RUNNING, DONE, FAILED]}
-        action: {type: string, enum: [CHAT, PUBLISH]}
-        articleType: {type: string, enum: [TECH, LIFE, DIARY]}
+        action: {type: string, enum: [AUTO, CHAT, PUBLISH], description: 包含 SEO 在内的自动操作返回 AUTO。}
+        articleType: {type: string, nullable: true, enum: [TECH, LIFE, DIARY, null], description: AUTO 任务返回 null。}
         model: {type: string, nullable: true}
         attempt: {type: integer}
         error: {type: string, nullable: true}
@@ -3974,8 +4234,19 @@ components:
             messages: {type: array, items: {$ref: '#/components/schemas/StudioAiMessage'}}
     StudioAiSend:
       type: object
-      required: [requestId, action, articleType]
-      description: 正文、图片或文件至少提供一项。图片和文件合计最多四个、总大小最多 12 MiB。同一会话中每次新发送生成一个 UUID，重试原消息时保留该 UUID。
+      required: [requestId]
+      description: >-
+        正文、图片或文件至少提供一项。图片和文件合计最多四个、总大小最多 12 MiB。同一会话中每次新发送生成一个 UUID，重试原消息时保留该 UUID。
+        AUTO 支持对本人单篇文章或独立页面读取 SEO 设置、检查并给出建议，或根据明确要求保存搜索标题、描述、封面替代文字和收录偏好。
+        对话中只更新明确指定的项目，清空文本需明确说明。重置全部 SEO 文本保留 noIndex，切换收录偏好需要单独明确表达。
+        SEO 修改不更改正文、可见性或发布状态。确认实际保存结果请查看助手回复或重新读取该文章的 SEO 设置。
+      oneOf:
+        - properties:
+            action: {type: string, nullable: true, enum: [AUTO, null]}
+        - required: [action, articleType]
+          properties:
+            action: {type: string, enum: [CHAT, PUBLISH]}
+            articleType: {type: string, enum: [TECH, LIFE, DIARY]}
       anyOf:
         - required: [content]
           properties:
@@ -3988,8 +4259,8 @@ components:
             attachmentIds: {type: array, minItems: 1, items: {type: integer, format: int64}}
       properties:
         requestId: {type: string, format: uuid, pattern: '^[0-9a-fA-F]{8}(?:-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}$'}
-        action: {type: string, enum: [CHAT, PUBLISH]}
-        articleType: {type: string, enum: [TECH, LIFE, DIARY], description: 对话和发布都需填写。}
+        action: {type: string, nullable: true, enum: [AUTO, CHAT, PUBLISH, null], default: AUTO, description: 省略或传 null 选择 AUTO。CHAT 用于对话，PUBLISH 用于创作并公开发布文章。}
+        articleType: {type: string, nullable: true, enum: [TECH, LIFE, DIARY, null], description: CHAT 和 PUBLISH 必填。AUTO 忽略此字段，可省略。}
         model: {type: string, maxLength: 200, nullable: true, description: 可选的网关模型 ID。省略时沿用当前站主最近成功使用的模型，没有记录或确认下架时使用服务默认。重试始终沿用原请求的模型，显式更换同一请求的模型返回 409。}
         content:
           type: string
@@ -4014,6 +4285,11 @@ components:
       format: uuid
       pattern: '^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-4[0-9a-fA-F]{3}-[89aAbB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}$'
       description: 前端生成的匿名 UUID v4。同一浏览器跨刷新和标签页复用，供统计去重使用。
+    AnalyticsPageViewId:
+      type: string
+      format: uuid
+      pattern: '^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-4[0-9a-fA-F]{3}-[89aAbB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}$'
+      description: 只对应本次打开页面的 UUID v4。不得复用浏览器标识。
     AnalyticsArticleSlug:
       type: string
       minLength: 1
@@ -4022,17 +4298,20 @@ components:
       description: 当前已发布的公开技术、生活或日记文章的网址标识。
     SitePresence:
       type: object
-      required: [siteOnline, siteVisitors]
+      required: [siteOnline, siteVisitors, siteViews, homeViews, articleViews]
       properties:
         siteOnline: {type: integer, format: int64, minimum: 0, description: 最近 90 秒内在全站任一公开页面活跃的独立浏览器数。}
-        siteVisitors: {type: integer, format: int64, minimum: 0, description: 启用后在公开页面上报过的独立浏览器总数。清除站点数据或更换浏览器会重新计数。}
+        siteVisitors: {type: integer, format: int64, minimum: 0, description: 累计访客人次。按站点自然日每个浏览器每天最多计入 1 人次，清除数据或使用其他浏览器可能再次计入。}
+        siteViews: {type: integer, format: int64, minimum: 0, description: 累计浏览量，保留未分项历史值。新增浏览仅来自首页和文章。}
+        homeViews: {type: integer, format: int64, minimum: 0, description: 站点启用分项后的首页浏览累计，每个浏览器每日最多计 1 次。}
+        articleViews: {type: integer, format: int64, minimum: 0, description: 所有文章阅读累计，含旧阅读记录。每个浏览器每天每篇最多计 1 次。}
     ArticleMetrics:
       allOf:
         - {$ref: '#/components/schemas/SitePresence'}
         - type: object
           required: [viewCount, articleOnline]
           properties:
-            viewCount: {type: integer, format: int64, minimum: 0, description: 自启用统计起该文章累计计入的阅读次数。}
+            viewCount: {type: integer, format: int64, minimum: 0, description: 该文章累计阅读次数，按稳定文章编号和浏览器在站点自然日内去重。}
             articleOnline: {type: integer, format: int64, minimum: 0, description: 最近 90 秒内在本文上报过访问或心跳的独立浏览器数。}
     ManagedReaderStatus:
       type: string
@@ -4584,6 +4863,44 @@ components:
         - updatedAt
         - publishedAt
         - deletedAt
+    ArticleSeoVersion:
+      type: integer
+      format: int64
+      minimum: 0
+      description: 本文独立的 SEO 版本，首次保存传 0，之后传本接口最近返回的值。
+    ArticleSeoInput:
+      type: object
+      required: [version]
+      description: 完整替换。文本去除首尾空白，空文本恢复自动，长度按 Unicode 码点计算。
+      properties:
+        title: {type: string, maxLength: 120, nullable: true, description: 自定义搜索标题。}
+        description: {type: string, maxLength: 300, nullable: true, description: 自定义搜索描述。}
+        coverAlt: {type: string, maxLength: 160, nullable: true, description: 封面图片的替代文字。}
+        noIndex: {type: boolean, default: false, nullable: true, description: true 表示请求搜索引擎不收录页面。}
+        version: {$ref: '#/components/schemas/ArticleSeoVersion'}
+    AdminArticleSeo:
+      type: object
+      required: [title, description, coverAlt, noIndex, version]
+      properties:
+        title: {type: string, maxLength: 120, description: 搜索标题，空字符串表示自动。}
+        description: {type: string, maxLength: 300, description: 搜索描述，空字符串表示自动。}
+        coverAlt: {type: string, maxLength: 160, description: 封面替代文字，空字符串表示自动。}
+        noIndex: {type: boolean, description: 请求搜索引擎不收录此页，不影响访问权限。}
+        version: {$ref: '#/components/schemas/ArticleSeoVersion'}
+    PublicArticleSeo:
+      type: object
+      nullable: true
+      description: 三项文本均为空且 noIndex 为 false 时返回 null，包括从未设置和已恢复自动的情况。公开接口不返回 SEO 版本。
+      required: [title, description, coverAlt, noIndex]
+      properties:
+        title: {type: string, maxLength: 120, description: 搜索标题，空字符串表示自动。}
+        description: {type: string, maxLength: 300, description: 搜索描述，空字符串表示自动。}
+        coverAlt: {type: string, maxLength: 160, description: 封面替代文字，未设置封面时不生效。}
+        noIndex: {type: boolean, description: true 表示请求搜索引擎不收录此页，页面仍然公开。}
+    PublicArticleUpdatedAt:
+      type: string
+      format: date-time
+      description: 文章记录与 SEO 设置的更新时间中较晚的一个，使用 UTC。未设置 SEO 时取文章记录的更新时间。
     PublicArticleSummary:
       type: object
       properties:
@@ -4634,6 +4951,8 @@ components:
           type: string
           description: 文章发布时间。
           format: date-time
+        updatedAt: {$ref: '#/components/schemas/PublicArticleUpdatedAt'}
+        seo: {$ref: '#/components/schemas/PublicArticleSeo'}
       required:
         - id
         - slug
@@ -4644,6 +4963,8 @@ components:
         - tags
         - contentDate
         - publishedAt
+        - updatedAt
+        - seo
     PublicArticleDetail:
       type: object
       properties:
@@ -4694,6 +5015,8 @@ components:
           type: string
           description: 文章发布时间。
           format: date-time
+        updatedAt: {$ref: '#/components/schemas/PublicArticleUpdatedAt'}
+        seo: {$ref: '#/components/schemas/PublicArticleSeo'}
         bodyMarkdown:
           type: string
           description: Markdown 原文。可用 /media/{id} 引用媒体。
@@ -4707,6 +5030,8 @@ components:
         - tags
         - contentDate
         - publishedAt
+        - updatedAt
+        - seo
         - bodyMarkdown
     ShowcaseVersionRequest:
       type: object

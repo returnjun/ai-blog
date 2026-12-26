@@ -54,4 +54,11 @@ public class ArticlePO {
     private LocalDateTime createdAt;
     /** 数据库维护的 UTC 更新时间。 */
     private LocalDateTime updatedAt;
+    /** 公开查询同时读取展示设置。没有独立设置时 seoVersion 为 null。 */
+    private String seoTitle;
+    private String seoDescription;
+    private String coverAlt;
+    private boolean noIndex;
+    private Long seoVersion;
+    private LocalDateTime seoUpdatedAt;
 }

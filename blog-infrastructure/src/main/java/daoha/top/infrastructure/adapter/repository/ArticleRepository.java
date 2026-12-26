@@ -9,6 +9,7 @@ import daoha.top.domain.publication.model.valobj.PublicationAction;
 import daoha.top.domain.content.model.valobj.ArticleContent;
 import daoha.top.domain.content.model.valobj.ArticleManagementFilter;
 import daoha.top.domain.content.model.valobj.ArticleSearch;
+import daoha.top.domain.content.model.valobj.ArticleSeo;
 import daoha.top.types.exception.SiteException;
 import daoha.top.types.model.PageResult;
 import daoha.top.infrastructure.dao.IArticleDao;
@@ -63,7 +64,17 @@ public class ArticleRepository implements IArticleRepository {
     private PublicArticleSummary toSummary(ArticlePO row) {
         return new PublicArticleSummary(row.getId(), row.getSlug(), row.getArticleType(), row.getTitle(), row.getSummary(),
                 row.getCoverMediaId(), JSON.parseArray(row.getTags(), String.class),
-                row.getContentDate(), utc(row.getPublishedAt()));
+                row.getContentDate(), utc(row.getPublishedAt()), publicUpdatedAt(row), seo(row));
+    }
+
+    private Instant publicUpdatedAt(ArticlePO row) {
+        var seoTime = row.getSeoUpdatedAt();
+        return utc(seoTime != null && seoTime.isAfter(row.getUpdatedAt()) ? seoTime : row.getUpdatedAt());
+    }
+
+    private ArticleSeo seo(ArticlePO row) {
+        return row.getSeoVersion() == null ? null : new ArticleSeo(row.getSeoTitle(), row.getSeoDescription(),
+                row.getCoverAlt(), row.isNoIndex(), row.getSeoVersion());
     }
 
     @Override
@@ -215,6 +226,6 @@ public class ArticleRepository implements IArticleRepository {
                 article.getId(), article.getSlug(), article.getArticleType(), article.getTitle(),
                 article.getSummary(), article.getBodyMarkdown(),
                 article.getCoverMediaId(), JSON.parseArray(article.getTags(), String.class),
-                article.getContentDate(), article.getPublishedAt().toInstant(ZoneOffset.UTC));
+                article.getContentDate(), utc(article.getPublishedAt()), publicUpdatedAt(article), seo(article));
     }
 }

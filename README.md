@@ -8,7 +8,7 @@
 
 ## 本地启动
 
-需要 JDK 17、Maven（推荐 3.9.x）和 MySQL。开发环境使用 `127.0.0.1:3306/personal_site`。新库依次执行[建库](docs/dev-ops/mysql/sql/00_create_personal_site.sql)、[基础七表](docs/dev-ops/mysql/sql/personal_site_v1_7_tables.sql)、[读者与评论](docs/dev-ops/mysql/sql/02_reader_discussion.sql)、[阅读统计](docs/dev-ops/mysql/sql/03_reading_metrics.sql)、[写作台 AI 会话](docs/dev-ops/mysql/sql/04_studio_ai.sql)、[对话模型记录](docs/dev-ops/mysql/sql/05_studio_ai_model.sql)、[默认开启文章评论](docs/dev-ops/mysql/sql/06_article_comments_default_open.sql)、[对话文件附件](docs/dev-ops/mysql/sql/07_studio_ai_attachments.sql)、[后台对话与发布](docs/dev-ops/mysql/sql/08_studio_ai_tasks.sql)、[做个大决定](docs/dev-ops/mysql/sql/09_decision_board.sql)、[决定配图](docs/dev-ops/mysql/sql/10_decision_photo.sql)、[首条请求防重](docs/dev-ops/mysql/sql/11_studio_ai_retired_request.sql)、[对话模型偏好](docs/dev-ops/mysql/sql/12_studio_ai_model_preference.sql)、[写作台改稿与历史版本](docs/dev-ops/mysql/sql/13_studio_article_review.sql)、[对话自动操作](docs/dev-ops/mysql/sql/14_studio_agent.sql)、[工作台创作足迹](docs/dev-ops/mysql/sql/15_studio_activity.sql)、[草稿预设发布时间](docs/dev-ops/mysql/sql/16_draft_publication_time.sql)、[定时发布](docs/dev-ops/mysql/sql/17_article_schedule.sql)、[站主模型连接](docs/dev-ops/mysql/sql/18_studio_gateway.sql)、[相册](docs/dev-ops/mysql/sql/19_photo_album.sql)、[关于我](docs/dev-ops/mysql/sql/20_about_page.sql)、[未来的一封信](docs/dev-ops/mysql/sql/21_future_letter.sql)、[移除文章分类](docs/dev-ops/mysql/sql/22_remove_article_categories.sql)、[文章评论直接发布](docs/dev-ops/mysql/sql/23_publish_article_comments.sql)、[全站累计访客](docs/dev-ops/mysql/sql/24_site_visitors.sql)。已有库在升级前暂停写入，按顺序补齐尚未执行的迁移，每个脚本只运行一次。Docker 新数据卷按同一顺序初始化。
+需要 JDK 17、Maven（推荐 3.9.x）和 MySQL。开发环境使用 `127.0.0.1:3306/personal_site`。新库依次执行[建库](docs/dev-ops/mysql/sql/00_create_personal_site.sql)、[基础七表](docs/dev-ops/mysql/sql/personal_site_v1_7_tables.sql)、[读者与评论](docs/dev-ops/mysql/sql/02_reader_discussion.sql)、[阅读统计](docs/dev-ops/mysql/sql/03_reading_metrics.sql)、[写作台 AI 会话](docs/dev-ops/mysql/sql/04_studio_ai.sql)、[对话模型记录](docs/dev-ops/mysql/sql/05_studio_ai_model.sql)、[默认开启文章评论](docs/dev-ops/mysql/sql/06_article_comments_default_open.sql)、[对话文件附件](docs/dev-ops/mysql/sql/07_studio_ai_attachments.sql)、[后台对话与发布](docs/dev-ops/mysql/sql/08_studio_ai_tasks.sql)、[做个大决定](docs/dev-ops/mysql/sql/09_decision_board.sql)、[决定配图](docs/dev-ops/mysql/sql/10_decision_photo.sql)、[首条请求防重](docs/dev-ops/mysql/sql/11_studio_ai_retired_request.sql)、[对话模型偏好](docs/dev-ops/mysql/sql/12_studio_ai_model_preference.sql)、[写作台改稿与历史版本](docs/dev-ops/mysql/sql/13_studio_article_review.sql)、[对话自动操作](docs/dev-ops/mysql/sql/14_studio_agent.sql)、[工作台创作足迹](docs/dev-ops/mysql/sql/15_studio_activity.sql)、[草稿预设发布时间](docs/dev-ops/mysql/sql/16_draft_publication_time.sql)、[定时发布](docs/dev-ops/mysql/sql/17_article_schedule.sql)、[站主模型连接](docs/dev-ops/mysql/sql/18_studio_gateway.sql)、[相册](docs/dev-ops/mysql/sql/19_photo_album.sql)、[关于我](docs/dev-ops/mysql/sql/20_about_page.sql)、[未来的一封信](docs/dev-ops/mysql/sql/21_future_letter.sql)、[移除文章分类](docs/dev-ops/mysql/sql/22_remove_article_categories.sql)、[文章评论直接发布](docs/dev-ops/mysql/sql/23_publish_article_comments.sql)、[全站累计访客](docs/dev-ops/mysql/sql/24_site_visitors.sql)、[首页友链](docs/dev-ops/mysql/sql/25_friend_links.sql)、[累计浏览量](docs/dev-ops/mysql/sql/26_site_views.sql)、[同页浏览去重](docs/dev-ops/mysql/sql/27_site_page_view_window.sql)、[文章 SEO 和公开网址记录](docs/dev-ops/mysql/sql/28_article_seo.sql)、[按日统计访问](docs/dev-ops/mysql/sql/29_daily_analytics.sql)。已有库在升级前暂停写入，按顺序补齐尚未执行的迁移，每个脚本只运行一次。Docker 新数据卷按同一顺序初始化。
 
 已升级到第 18 号迁移的库，先执行 19 创建 `photo_album` 与 `photo_album_item` 两张表，媒体删除保护也依赖这两张表。再执行 20 关闭已有 `about` 页面评论，保留正文、版本、发表时间和历史留言。原先开启评论的页面会由数据库触发器更新修改时间。第 20 号迁移不会创建页面，也不会改动其他文章的评论开关。第 21 号迁移创建 `future_letter` 表，保存读者信件及投递状态。
 
@@ -56,7 +56,7 @@ Windows 下在项目根目录运行[启动脚本](start-local.ps1)。第一次�
 | 读者 `identity` | `/reader/registration` 发邮箱验证码，`/reader/verification` 设置昵称和密码。`/reader/session` 登录、查看或退出，`/reader/password/forgot` 和 `/reader/password/reset` 用于找回密码。 | 评论管理页按邮箱查询已验证读者，可停用或恢复账号。读者 Cookie 和站主 Cookie 单独撤销。 |
 | 未来的一封信 `letter` | 读者登录后在 `/reader/future-letters` 用 `POST` 定时寄信、`GET` 分页查看。`GET /reader/future-letters/{id}` 到期拆信，`DELETE` 到期前撤销。 | 仅限读者本人，站主会话不能代替读者会话。 |
 | 评论 `discussion` | `GET /articles/{slug}/comments` 阅读公开评论。读者登录后在 `/reader/articles/{slug}/comments` 用 `GET` 查看本人评论，用 `POST` 发表纯文本评论，发表后立即公开。用 `DELETE /reader/comments/{id}` 撤回本人评论。 | `GET /admin/comments` 分页列出自己文章下的公开评论。`DELETE /admin/comments/{id}` 删除不合适的评论。文章编辑页通过 `/admin/articles/{id}/comments/settings` 开关新评论。 |
-| 统计 `analytics` | `GET /analytics/articles/{slug}` 查询累计阅读量、本文在线和全站在线；`GET /analytics/site` 查询全站在线和累计访客。访客页面展示成功后向 `/analytics/visit` 或 `/analytics/heartbeat` 上报。 | 写作台预览不触发上报。 |
+| 统计 `analytics` | `GET /analytics/articles/{slug}` 查询累计阅读量、本文在线和全站在线；`GET /analytics/site` 查询全站在线、累计访客和累计浏览量。访客页面展示成功后向 `/analytics/visit` 或 `/analytics/heartbeat` 上报。 | 写作台预览不触发上报。 |
 | 配置 `settings` | `GET /settings` 读取站名、简介、网站时区与每页条数。 | `GET /admin/settings` 查看配置，`PUT /admin/settings/{key}` 按键保存。每页条数支持 1–100，站点时区使用有效时区名称。设置页用 `GET /admin/settings/storage-providers` 读取本次部署已启用的存储方式。 |
 
 读者和站主写请求（含注册、登录、上传）须同源，并带 `X-Blog-Request: 1`。非法输入返回 400，未登录返回 401，来源校验失败返回 403，状态冲突返回 409，限频返回 429。文章改为私密、下线或回收后，公开详情、按文章读取评论和发表评论的接口均返回 404。
@@ -99,11 +99,31 @@ Windows 下在项目根目录运行[启动脚本](start-local.ps1)。第一次�
 
 MP4 导入及相关集成测试要求运行 Java 的环境能从 `PATH` 调用 `ffmpeg` 和 `ffprobe`，应用镜像已配置安装。通过背景音乐页上传 MP4 时仅保存第一条音轨为私密 M4A，原 AAC 音轨直接复制，其他可解码格式转为 AAC。无音轨时返回 400，不创建媒体。普通媒体上传仍保留视频，已入库的视频可调用 `POST /api/v1/admin/music/extract/{id}` 提取，原件及其权限不变。
 
-### 阅读量、在线人数与累计访客
+### 友情链接
 
-首页的累计访客 `siteVisitors` 按浏览器去重。第 24 号迁移只纳入当时在线的浏览器，此后从任一公开页面首次上报都会计入。此前的文章阅读量无法还原历史访客数。`site_visitor` 仅保存匿名标识的摘要，首次登记与 `site_visitor_total` 加一在同一事务中完成。清理在线记录不影响累计数。刷新、跨页、多个标签和再次访问只计一次，清除站点数据或换浏览器后会重新计数。
+首页通过 `GET /api/v1/friend-links` 读取所有可见友链，只返回名称、网址和简介。按排序值从小到大排列，同值按创建编号排序。第 25 号迁移只建空表。写作台的[友链管理](http://127.0.0.1:5173/admin/friend-links)通过 `/api/v1/admin/friend-links` 管理本人记录。修改时提交完整表单及版本，删除时携带版本参数。隐藏保留原记录。网址需以 HTTP 或 HTTPS 开头，不能包含登录信息。每位站主的同一网址只保存一次。
 
-阅读量从启用统计时起累计。在公开的技术、生活或日记正文实际显示后，同一浏览器对同一篇文章每 30 分钟最多计入一次。时间窗从上次计入时开始；刷新、同浏览器的其他标签页和普通心跳不会延后窗口。文章改名保留累计量，转私密、下线或进入回收站后，公开统计接口返回 404。
+写作台对话的 AUTO 模式可以列出、添加、修改或删除友链。例如“列出我的友链”“把友链「站名」改为隐藏”“把友链 #3 的排序改为 10”。添加时给出站名和完整网址，可选简介、排序和是否展示。可用原站名、原网址或 #编号 指明目标。同名时需指定一条。友链工具与手工管理共用服务，按当前站主校验归属和版本，实际改动与本轮回复在同一事务中提交。
+
+### 公开文章与搜索展示
+
+文章和独立页面发布后，Node 直接返回含正文、规范网址、页面描述和分享信息的 HTML。文章附带 BlogPosting 结构化数据。搜索标题默认沿用原题，描述优先取摘要，缺省时从正文提取。写作台的「搜索展示（SEO）」可预览、更改标题、描述、封面替代文字，并请求搜索引擎不收录。该选项会从站点地图移除页面，公开链接仍然可访问。保密内容应设为私密或保留在草稿箱。
+
+站主可以从编辑器点「用 AI 优化」，或在「对话」里发送「请检查文章 #42 的 SEO，只给建议」「请优化文章 #42 的 SEO 标题和描述并保存」「把文章 #42 的 SEO 文本恢复自动」。把编号换成实际文章编号。预填后需手动发送。恢复自动文案保留收录选择。写入只修改 SEO 字段，要求文章及 SEO 版本仍然匹配。手工保存使用 `GET / PUT /api/v1/admin/articles/{id}/seo`，冲突时重新读取并核对变更。
+
+从迁移 28 起记录已公开过的地址。修改文章网址后，旧链接永久跳转至当前公开地址。文章转私密或移入回收站后，新旧地址均不可读。上线前设置 `PUBLIC_ORIGIN` 并按[部署说明](docs/dev-ops/DEPLOY.md)验收 [robots.txt](http://127.0.0.1:5173/robots.txt) 和[站点地图](http://127.0.0.1:5173/sitemap.xml)。
+
+### 阅读量、在线人数、累计访客与累计浏览量
+
+首页展示累计访客人次 `siteVisitors`、累计浏览量 `siteViews`、首页浏览 `homeViews` 和全部文章阅读 `articleViews`。第 29 号迁移保留已有总量和文章阅读基数。旧数据无法还原历史首页次数，首页分项从新规则启用时起计算。累计浏览保留未分项的历史值，新浏览只由首页和各篇文章贡献。
+
+同一浏览器在站点时区 `site_timezone` 的每个自然日内，全站最多记 1 人次，首页最多记 1 次，每篇文章各记 1 次。当天打开首页和两篇不同的文章共增加 1 人次、3 次浏览。目录、相册、独立页面等仅参与访客和在线统计。
+
+公开页面成功显示且可见后向 `/analytics/visit` 上报 `pagePath` 和 `pageViewId`。同一次打开的网络重试沿用原编号，服务端保留 24 小时回执，防止跨日重试重计。心跳只更新在线，清理过期凭据不改变累计值。
+
+`site_visitor` 为匿名浏览器摘要和最近计入访客人次的 UTC 时间，旧访客在迁移日不再重复登记。访客人次由 `site_visitor_total` 累加。清除浏览器数据、使用独立隐私窗口或换设备后可能被视为新访客。
+
+公开的技术、生活或日记文章按稳定的文章 ID 去重。单篇阅读、全站文章阅读和累计浏览在同一事务中增加。改网址不重复计数，转私密、下线或进入回收站后，公开统计接口返回 404。
 
 可见的前台页面每 30 秒发送一次心跳。本文和全站在线分别统计最近 90 秒内活跃的不同浏览器，访客无需登录。独立页面、首页和目录参与全站在线。不同设备或浏览器会分别计数。浏览器禁止本站存储时，页面仍可读取统计快照。站主与读者的账号页、后台、单独读取详情 API 都不会产生浏览记录。
 
@@ -297,7 +317,7 @@ article = await api(`/admin/articles/${article.id}/publish`, {
 
 ## 回归验证
 
-在独立 MySQL 测试库依次执行基础七表和第 02 至 24 号迁移。若与开发库位于同一实例，准备测试副本时把建库语句和基础脚本的 `USE` 指向测试库，在同一测试库运行后续迁移，然后将 `SPRING_DATASOURCE_URL` 指向该库。请用未创建过 `about` 的测试库验证「关于我」，已有该页时 `DiscussionHttpIT` 会跳过这条用例以保留原文。设置数据库凭据以及 `BLOG_TEST_INBOX_PYTHON`（Python 3.8–3.11 可执行文件路径）后运行。读者集成测试会打开临时回环 SMTP 端口，将真实邮件投递到本次测试的临时收件目录。
+在独立 MySQL 测试库依次执行基础七表和第 02 至 29 号迁移。若与开发库位于同一实例，准备测试副本时把建库语句和基础脚本的 `USE` 指向测试库，在同一测试库运行后续迁移，然后将 `SPRING_DATASOURCE_URL` 指向该库。请用未创建过 `about` 的测试库验证「关于我」，已有该页时 `DiscussionHttpIT` 会跳过这条用例以保留原文。设置数据库凭据以及 `BLOG_TEST_INBOX_PYTHON`（Python 3.8–3.11 可执行文件路径）后运行。读者集成测试会打开临时回环 SMTP 端口，将真实邮件投递到本次测试的临时收件目录。
 
 `PublicArticleHttpIT` 覆盖站点日期边界、组合筛选和分页。`FutureLetterHttpIT` 通过真实读者会话和 MySQL 检查权限、幂等、撤销和到期拆信。该测试关闭后台投递任务，不验证对外邮件送达。
 

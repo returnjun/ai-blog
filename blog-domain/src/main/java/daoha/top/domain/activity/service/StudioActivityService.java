@@ -43,6 +43,7 @@ public class StudioActivityService {
         names.put("ARTICLE_CANCEL_SCHEDULE", "取消定时");
         names.put("ARTICLE_AUTOSAVE", "自动保存");
         names.put("ARTICLE_VISIBILITY", "修改文章可见性");
+        names.put("ARTICLE_SEO", "修改搜索展示");
         names.put("MEDIA_UPLOAD", "上传媒体");
         names.put("MEDIA_DELETE", "删除媒体");
         names.put("MEDIA_VISIBILITY", "修改媒体权限");
@@ -50,6 +51,9 @@ public class StudioActivityService {
         names.put("ALBUM_CREATE", "新建相册");
         names.put("ALBUM_EDIT", "修改相册");
         names.put("ALBUM_DELETE", "删除相册");
+        names.put("FRIEND_LINK_CREATE", "添加友链");
+        names.put("FRIEND_LINK_EDIT", "修改友链");
+        names.put("FRIEND_LINK_DELETE", "删除友链");
         names.put("COMMENT_DELETE", "删除评论");
         names.put("COMMENT_CONFIG", "调整评论开关");
         names.put("SETTING_EDIT", "修改站点设置");

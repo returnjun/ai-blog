@@ -2,9 +2,12 @@ package daoha.top.infrastructure.adapter.repository;
 
 import daoha.top.domain.analytics.adapter.repository.IReadingMetricsRepository;
 import daoha.top.domain.analytics.model.valobj.ArticleMetrics;
+import daoha.top.domain.analytics.model.valobj.VisitTime;
+import java.time.LocalDateTime;
 import daoha.top.infrastructure.dao.IReadingMetricsDao;
 import daoha.top.infrastructure.dao.po.ArticleMetricsPO;
 import java.util.Optional;
+import java.util.UUID;
 import org.springframework.stereotype.Repository;
 
 /** 去重凭证与累计量在领域服务开启的同一事务中提交。 */
@@ -22,8 +25,13 @@ public class ReadingMetricsRepository implements IReadingMetricsRepository {
     }
 
     @Override
-    public boolean claimReading(long articleId, String visitorKey, int windowMinutes) {
-        return dao.claimWindow(articleId, visitorKey, windowMinutes) == 1;
+    public VisitTime visitTime() {
+        return dao.visitTime();
+    }
+
+    @Override
+    public boolean claimReading(long articleId, String visitorKey, LocalDateTime now, LocalDateTime dayStart) {
+        return dao.claimWindow(articleId, visitorKey, now, dayStart) == 1;
     }
 
     @Override
@@ -37,11 +45,31 @@ public class ReadingMetricsRepository implements IReadingMetricsRepository {
     }
 
     @Override
+    public boolean registerVisit(UUID pageViewId) {
+        return dao.registerPageView(pageViewId.toString()) == 1;
+    }
+
+    @Override
+    public boolean claimHomeView(String visitorKey, LocalDateTime now, LocalDateTime dayStart) {
+        dao.lockHomeWindow(visitorKey);
+        return dao.claimHomeWindow(visitorKey, now, dayStart) == 1;
+    }
+
+    @Override
     public void markSitePresent(String visitorKey) {
         dao.markSitePresent(visitorKey);
-        // 首次写入摘要的事务才增加总数。并发标签、重试和过期后回访均复用同一主键。
-        if (dao.registerVisitor(visitorKey) == 1 && dao.incrementVisitors() != 1) {
-            throw new IllegalStateException("全站访客统计尚未初始化");
+    }
+
+    @Override
+    public boolean claimVisitor(String visitorKey, LocalDateTime now, LocalDateTime dayStart) {
+        dao.registerVisitor(visitorKey);
+        return dao.claimVisitor(visitorKey, now, dayStart) == 1;
+    }
+
+    @Override
+    public void incrementSiteTotals(boolean visitor, boolean homeView, boolean articleView) {
+        if (dao.incrementSiteTotals(visitor ? 1 : 0, homeView ? 1 : 0, articleView ? 1 : 0) != 1) {
+            throw new IllegalStateException("全站统计尚未初始化");
         }
     }
 
@@ -56,13 +84,19 @@ public class ReadingMetricsRepository implements IReadingMetricsRepository {
     }
 
     private static ArticleMetrics snapshot(ArticleMetricsPO row) {
-        return new ArticleMetrics(row.viewCount(), row.articleOnline(), row.siteOnline(), row.siteVisitors());
+        return new ArticleMetrics(row.viewCount(), row.articleOnline(), row.siteOnline(), row.siteVisitors(),
+                row.siteViews(), row.homeViews(), row.articleViews());
     }
 
     @Override
-    public boolean purgeExpired(int windowMinutes, int activeSeconds, int batchSize) {
-        int windows = dao.purgeReadWindows(windowMinutes, activeSeconds, batchSize);
+    public boolean purgeExpired(LocalDateTime dayStart, int activeSeconds, int batchSize) {
+        // 与 visit 按相同顺序取得各表的锁。
         int presence = dao.purgePresence(activeSeconds, batchSize);
-        return windows == batchSize || presence == batchSize;
+        int windows = dao.purgeReadWindows(dayStart, activeSeconds, batchSize);
+        int views = dao.purgePageViews(batchSize);
+        int visitors = dao.purgeVisitors(dayStart, batchSize);
+        int pageWindows = dao.purgePageWindows(dayStart, batchSize);
+        return windows == batchSize || presence == batchSize || views == batchSize
+                || pageWindows == batchSize || visitors == batchSize;
     }
 }

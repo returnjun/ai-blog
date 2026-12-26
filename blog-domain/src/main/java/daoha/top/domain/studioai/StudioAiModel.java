@@ -8,7 +8,9 @@ public interface StudioAiModel {
     record Catalog(String defaultModel, List<String> models) {}
     record ChatLine(String role, String content) {}
     record Image(String mime, byte[] data) {}
-    record ArticleRead(long id, int version) {}
+    record ArticleRead(long id, int version, Long seoVersion) {
+        public ArticleRead(long id,int version) { this(id,version,null); }
+    }
     record Answer(String text, String title, String summary, String bodyMarkdown, List<String> tags, ArticleEdit edit) {
         public Answer(String text,String title,String summary,String bodyMarkdown,List<String> tags) {
             this(text,title,summary,bodyMarkdown,tags,null);
@@ -18,6 +20,7 @@ public interface StudioAiModel {
     interface Tools {
         String searchArticles(String query, int page);
         String readArticle(long articleId, int offset);
+        String readSeo(long articleId, boolean audit);
         Optional<ArticleRead> singleArticleRead();
         String searchProjects(String query, int page);
         String readProject(long projectId, int offset);

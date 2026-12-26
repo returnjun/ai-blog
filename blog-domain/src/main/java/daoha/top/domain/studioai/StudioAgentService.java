@@ -17,11 +17,16 @@ import org.springframework.transaction.support.TransactionTemplate;
 public class StudioAgentService {
     private final StudioAiConversationService conversations;
     private final StudioAgentWriter writer;
+    private final StudioFriendLinks friendLinks;
+    private final StudioArticleSeo articleSeo;
     private final ArticleManagementService articles;
     private final TransactionTemplate tx;
 
     public StudioAgentService(StudioAiConversationService conversations,StudioAgentWriter writer,
-                              ArticleManagementService articles,TransactionTemplate tx) {
+                              ArticleManagementService articles,TransactionTemplate tx, StudioFriendLinks friendLinks,
+                              StudioArticleSeo articleSeo) {
+        this.friendLinks=friendLinks;
+        this.articleSeo=articleSeo;
         this.conversations=conversations; this.writer=writer; this.articles=articles; this.tx=tx;
     }
 
@@ -71,7 +76,12 @@ public class StudioAgentService {
                     String instruction,Function<String,StudioAiModel.Tools> toolsFor,
                     Function<List<Long>,List<StudioAiModel.Image>> readImages) {
         State previous=conversations.previous(work,history);
-        var intent=model.identify(work.model(),recent,previous,work.text(),work.images().size(),work.files().size());
+        var decision=model.identify(work.model(),recent,previous,work.text(),work.images().size(),work.files().size());
+        if (decision instanceof FriendIntent link) {
+            friendLinks.run(work,link,previous);
+            return;
+        }
+        Intent intent=(Intent)decision;
         boolean follow=!previous.pending().isBlank() && (intent.continuation() ||
                 StudioArticleReference.selection(work.text(),previous.choices()));
         String request=(follow?previous.pending()+"\n":"")+work.text();
@@ -82,6 +92,11 @@ public class StudioAgentService {
         var photos=work.images().isEmpty() && follow ? previous.images() : work.images();
         var ref=StudioArticleReference.resolve(intent.target(),work.text(),previous,follow);
         var action=intent.forTarget(work.text(),ref.id(),previous.articleId());
+        if ((action==Action.EDIT || action==Action.VISIBILITY || action==Action.RESTORE)
+                && StudioArticleSeo.mentionsSeo(request)) {
+            finish(work,"SEO 设置和原稿分别管理。请说明要修改的 SEO 项目，原稿和发布状态均未改变。",null,State.empty());
+            return;
+        }
         if (action==Action.ASK || !action.operations().isEmpty() &&
                 (intent.evidence().isBlank() || !work.text().contains(intent.evidence()))) {
             String question=action==Action.ASK && !intent.question().isBlank() ? intent.question() :
@@ -106,6 +121,7 @@ public class StudioAgentService {
             return;
         }
         var article=target.article();
+        var seo=action.seo()?articleSeo.read(work.owner(),article.id(),true):null;
         String query=StudioWebSearch.requested(work.text());
         if (query==null && !intent.webQuery().isEmpty()) {
             String keyword=intent.webQuery();
@@ -123,6 +139,7 @@ public class StudioAgentService {
         } else {
             var tools=toolsFor.apply(query);
             String original=article==null?"":tools.readArticle(article.id(),0);
+            if (seo!=null) original+="\n该稿件的独立 SEO 设置及检查结果如下。\n"+seo.json();
             String prompt=(follow?"继续完成此前要求："+previous.pending()+"\n站主补充：":"")+instruction;
             if (!photos.isEmpty()) prompt+="\n这次图片对应的媒体编号，顺序不变："+photos;
             if (query!=null) prompt+="\n本轮公开联网检索词："+query;
@@ -139,6 +156,15 @@ public class StudioAgentService {
             return;
         }
         if (!action.permits(result.operation())) throw new StudioAiModel.Unavailable("模型未选择有效操作，未修改文章。");
+        if (seo!=null) {
+            try {
+                article.requireVersion(seo.version());
+                articleSeo.save(work,intent,seo,previous,result);
+            } catch (SiteException error) {
+                finish(work,error.getMessage()+"。本次没有修改 SEO 设置。",null,State.empty());
+            }
+            return;
+        }
         var fields=new LinkedHashMap<>(result.fields());
         if (article!=null) {
             // 模型不能将已辨认的目标换成从正文或附件读到的另一个 ID。

@@ -7,16 +7,22 @@
         <if test="lock">FOR SHARE</if>
     </select>
 
-    <!-- INSERT 与重复键分支都取得排他行锁；心跳只改在线时间，不延长阅读去重期。 -->
+    <select id="visitTime" resultType="daoha.top.domain.analytics.model.valobj.VisitTime" useCache="false">
+        SELECT UTC_TIMESTAMP(6) AS utcNow,
+               COALESCE((SELECT JSON_UNQUOTE(setting_value) FROM site_setting
+                         WHERE setting_key = 'site_timezone'), 'Asia/Shanghai') AS siteTimezone
+    </select>
+
+    <!-- 心跳只改在线时间，不触碰本日的阅读记录。 -->
     <insert id="markArticlePresent">
         INSERT INTO article_read_window (article_id, visitor_key, last_counted_at, last_seen_at)
         VALUES (#{articleId}, #{visitorKey}, NULL, UTC_TIMESTAMP(6))
         ON DUPLICATE KEY UPDATE last_seen_at = GREATEST(last_seen_at, UTC_TIMESTAMP(6))
     </insert>
     <update id="claimWindow">
-        UPDATE article_read_window SET last_counted_at = UTC_TIMESTAMP(6)
+        UPDATE article_read_window SET last_counted_at = #{now}
         WHERE article_id = #{articleId} AND visitor_key = #{visitorKey}
-        AND (last_counted_at IS NULL OR last_counted_at &lt;= UTC_TIMESTAMP(6) - INTERVAL #{minutes} MINUTE)
+        AND (last_counted_at IS NULL OR last_counted_at &lt; #{dayStart})
     </update>
     <insert id="incrementViews">
         INSERT INTO article_read_total (article_id, view_count) VALUES (#{articleId}, 1)
@@ -28,10 +34,33 @@
         ON DUPLICATE KEY UPDATE last_seen_at = GREATEST(last_seen_at, UTC_TIMESTAMP(6))
     </insert>
     <insert id="registerVisitor">
-        INSERT IGNORE INTO site_visitor (visitor_key) VALUES (UNHEX(#{visitorKey}))
+        INSERT INTO site_visitor (visitor_key) VALUES (UNHEX(#{visitorKey}))
+        ON DUPLICATE KEY UPDATE last_counted_at = last_counted_at
     </insert>
-    <update id="incrementVisitors">
-        UPDATE site_visitor_total SET visitor_count = visitor_count + 1 WHERE id = 1
+    <update id="claimVisitor">
+        UPDATE site_visitor SET last_counted_at = #{now}
+        WHERE visitor_key = UNHEX(#{visitorKey})
+          AND (last_counted_at IS NULL OR last_counted_at &lt; #{dayStart})
+    </update>
+    <insert id="registerPageView">
+        INSERT IGNORE INTO site_page_view (view_id) VALUES (UNHEX(REPLACE(#{pageViewId}, '-', '')))
+    </insert>
+    <!-- 首页固定用规范路径作为键，文章由 article_read_window 按稳定 ID 去重。 -->
+    <insert id="lockHomeWindow">
+        INSERT INTO site_page_view_window (visitor_key, page_key)
+        VALUES (UNHEX(#{visitorKey}), UNHEX(SHA2('/', 256)))
+        ON DUPLICATE KEY UPDATE last_counted_at = last_counted_at
+    </insert>
+    <update id="claimHomeWindow">
+        UPDATE site_page_view_window SET last_counted_at = #{now}
+        WHERE visitor_key = UNHEX(#{visitorKey}) AND page_key = UNHEX(SHA2('/', 256))
+          AND (last_counted_at IS NULL OR last_counted_at &lt; #{dayStart})
+    </update>
+    <update id="incrementSiteTotals">
+        UPDATE site_visitor_total SET visitor_count = visitor_count + #{visitors},
+            view_count = view_count + #{home} + #{articles},
+            home_view_count = home_view_count + #{home},
+            article_view_count = article_view_count + #{articles} WHERE id = 1
     </update>
 
     <resultMap id="snapshot" type="daoha.top.infrastructure.dao.po.ArticleMetricsPO">
@@ -40,12 +69,17 @@
             <arg column="article_online" javaType="_long"/>
             <arg column="site_online" javaType="_long"/>
             <arg column="site_visitors" javaType="_long"/>
+            <arg column="site_views" javaType="_long"/>
+            <arg column="home_views" javaType="_long"/>
+            <arg column="article_views" javaType="_long"/>
         </constructor>
     </resultMap>
     <sql id="siteCounts">
         (SELECT COUNT(*) FROM site_presence
           WHERE last_seen_at > UTC_TIMESTAMP(6) - INTERVAL #{seconds} SECOND) AS site_online,
-        visitor_count AS site_visitors FROM site_visitor_total WHERE id = 1
+        visitor_count AS site_visitors, view_count AS site_views,
+        home_view_count AS home_views, article_view_count AS article_views
+        FROM site_visitor_total WHERE id = 1
     </sql>
     <select id="siteMetrics" resultMap="snapshot" useCache="false">
         SELECT 0 AS view_count, 0 AS article_online, <include refid="siteCounts"/>
@@ -60,11 +94,23 @@
     <!-- 在线判定直接使用时间窗，定期删除只负责回收空间。 -->
     <delete id="purgeReadWindows">
         DELETE FROM article_read_window WHERE last_seen_at &lt;= UTC_TIMESTAMP(6) - INTERVAL #{seconds} SECOND
-        AND (last_counted_at IS NULL OR last_counted_at &lt;= UTC_TIMESTAMP(6) - INTERVAL #{minutes} MINUTE)
+        AND (last_counted_at IS NULL OR last_counted_at &lt; #{dayStart})
         ORDER BY last_seen_at, article_id, visitor_key LIMIT #{batchSize}
     </delete>
     <delete id="purgePresence">
         DELETE FROM site_presence WHERE last_seen_at &lt;= UTC_TIMESTAMP(6) - INTERVAL #{seconds} SECOND
         ORDER BY last_seen_at, visitor_key LIMIT #{batchSize}
+    </delete>
+    <delete id="purgePageViews">
+        DELETE FROM site_page_view WHERE recorded_at &lt;= UTC_TIMESTAMP(6) - INTERVAL 24 HOUR
+        ORDER BY recorded_at, view_id LIMIT #{batchSize}
+    </delete>
+    <delete id="purgePageWindows">
+        DELETE FROM site_page_view_window WHERE last_counted_at &lt; #{dayStart}
+        ORDER BY last_counted_at, visitor_key, page_key LIMIT #{batchSize}
+    </delete>
+    <delete id="purgeVisitors">
+        DELETE FROM site_visitor WHERE last_counted_at &lt; #{dayStart}
+        ORDER BY last_counted_at, visitor_key LIMIT #{batchSize}
     </delete>
 </mapper>
