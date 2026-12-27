@@ -30,3 +30,4 @@ SOURCE /opt/personal-site/sql/26_site_views.sql;
 SOURCE /opt/personal-site/sql/27_site_page_view_window.sql;
 SOURCE /opt/personal-site/sql/28_article_seo.sql;
 SOURCE /opt/personal-site/sql/29_daily_analytics.sql;
+SOURCE /opt/personal-site/sql/30_reconcile_view_totals.sql;

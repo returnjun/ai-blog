@@ -1010,7 +1010,7 @@ paths:
                   code: {type: string, enum: ['0000']}
                   info: {type: string}
                   data: {$ref: '#/components/schemas/SitePresence'}
-              example: {code: '0000', info: 成功, data: {siteOnline: 7, siteVisitors: 158, siteViews: 571, homeViews: 116, articleViews: 388}}
+              example: {code: '0000', info: 成功, data: {siteOnline: 7, siteVisitors: 158, siteViews: 504, homeViews: 116, articleViews: 388}}
   /api/v1/analytics/articles/{slug}:
     get:
       operationId: getArticleMetrics
@@ -3024,7 +3024,7 @@ components:
               code: {type: string, enum: ['0000']}
               info: {type: string}
               data: {$ref: '#/components/schemas/ArticleMetrics'}
-          example: {code: '0000', info: 成功, data: {viewCount: 42, articleOnline: 2, siteOnline: 7, siteVisitors: 158, siteViews: 571, homeViews: 116, articleViews: 388}}
+          example: {code: '0000', info: 成功, data: {viewCount: 42, articleOnline: 2, siteOnline: 7, siteVisitors: 158, siteViews: 504, homeViews: 116, articleViews: 388}}
     OkAdminReader:
       description: 供站主查看的已验证读者资料及其当前账号状态。
       content:
@@ -4302,7 +4302,7 @@ components:
       properties:
         siteOnline: {type: integer, format: int64, minimum: 0, description: 最近 90 秒内在全站任一公开页面活跃的独立浏览器数。}
         siteVisitors: {type: integer, format: int64, minimum: 0, description: 累计访客人次。按站点自然日每个浏览器每天最多计入 1 人次，清除数据或使用其他浏览器可能再次计入。}
-        siteViews: {type: integer, format: int64, minimum: 0, description: 累计浏览量，保留未分项历史值。新增浏览仅来自首页和文章。}
+        siteViews: {type: integer, format: int64, minimum: 0, description: 累计浏览量等于首页浏览 homeViews 与文章阅读 articleViews 之和。}
         homeViews: {type: integer, format: int64, minimum: 0, description: 站点启用分项后的首页浏览累计，每个浏览器每日最多计 1 次。}
         articleViews: {type: integer, format: int64, minimum: 0, description: 所有文章阅读累计，含旧阅读记录。每个浏览器每天每篇最多计 1 次。}
     ArticleMetrics:
