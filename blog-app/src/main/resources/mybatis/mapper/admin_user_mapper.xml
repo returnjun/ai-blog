@@ -38,7 +38,7 @@
         SELECT <include refid="profileColumns"/> FROM admin_user WHERE id = #{id}
     </select>
 
-    <!-- 仅登录流程需要读取哈希。 -->
+    <!-- 仅校验凭据时读取哈希。 -->
     <select id="findEnabledByUsername" resultMap="row">
         SELECT <include refid="profileColumns"/>, password_hash FROM admin_user
         WHERE username = #{username} AND status = 'ENABLED'
@@ -60,7 +60,8 @@
 
     <update id="changePassword">
         UPDATE admin_user SET password_hash = #{newHash}
-        WHERE id = #{id} AND BINARY password_hash = BINARY #{oldHash}
+        WHERE id = #{id} AND status = 'ENABLED' AND updated_at = #{revision}
+          AND BINARY password_hash = BINARY #{oldHash}
     </update>
 
     <update id="updateStatus">

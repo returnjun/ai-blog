@@ -35,6 +35,12 @@ public class AdminUserRepository implements IAdminUserRepository {
     }
 
     @Override
+    public boolean changePassword(AdminCredential expected, String newHash) {
+        AdminIdentity account = expected.identity();
+        return admins.changePassword(account.id(), account.revision(), expected.hash(), newHash) == 1;
+    }
+
+    @Override
     public boolean initializeIfEmpty(String username, String hash) {
         // MySQL 命名锁属于连接，需在同一个自动提交会话中获取、检查、插入并释放。
         try (SqlSession session = sessions.openSession(true)) {

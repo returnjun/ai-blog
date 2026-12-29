@@ -1,7 +1,7 @@
 package daoha.top.trigger.http;
 
 import daoha.top.domain.identity.model.entity.ReaderIdentity;
-import daoha.top.domain.identity.service.ReaderAccessException;
+import daoha.top.domain.identity.service.IdentityAccessException;
 import daoha.top.domain.identity.service.ReaderIdentityService;
 import jakarta.servlet.http.Cookie;
 import jakarta.servlet.http.HttpServletRequest;
@@ -42,7 +42,7 @@ public class ReaderSession {
     public ReaderIdentity require() {
         ReaderIdentity reader = current();
         if (reader == null) {
-            throw new ReaderAccessException(ReaderAccessException.Reason.UNAUTHORIZED, "请先登录读者账号");
+            throw new IdentityAccessException(IdentityAccessException.Reason.UNAUTHORIZED, "请先登录读者账号");
         }
         return reader;
     }

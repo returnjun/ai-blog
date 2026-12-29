@@ -2,6 +2,7 @@ package daoha.top.trigger.http;
 
 import daoha.top.api.IAdminSessionService;
 import daoha.top.api.dto.AdminLoginRequestDTO;
+import daoha.top.api.dto.AdminPasswordRequestDTO;
 import daoha.top.api.dto.AdminProfileDTO;
 import daoha.top.api.response.Response;
 import daoha.top.domain.identity.model.entity.AdminIdentity;
@@ -12,7 +13,7 @@ import org.springframework.web.bind.annotation.*;
 
 /** 管理会话的唯一登录入口，已停用账号和错误凭据返回同样的响应。 */
 @RestController
-@RequestMapping("/api/v1/admin/session")
+@RequestMapping("/api/v1/admin")
 public class AdminSessionController implements IAdminSessionService {
     private final AdminIdentityService identities;
     private final AdminSession session;
@@ -23,7 +24,7 @@ public class AdminSessionController implements IAdminSessionService {
     }
 
     @Override
-    @PostMapping(consumes = MediaType.APPLICATION_JSON_VALUE)
+    @PostMapping(value = "/session", consumes = MediaType.APPLICATION_JSON_VALUE)
     public Response<AdminProfileDTO> login(@RequestBody AdminLoginRequestDTO request) {
         AdminIdentity identity = identities.authenticate(request.username(), request.password())
                 .orElseThrow(InvalidCredentials::new);
@@ -32,13 +33,21 @@ public class AdminSessionController implements IAdminSessionService {
     }
 
     @Override
-    @GetMapping
+    @GetMapping("/session")
     public Response<AdminProfileDTO> current() {
         return profile(session.authenticated());
     }
 
     @Override
-    @DeleteMapping
+    @PutMapping(value = "/password", consumes = MediaType.APPLICATION_JSON_VALUE)
+    public Response<Void> changePassword(@RequestBody AdminPasswordRequestDTO request) {
+        identities.changePassword(session.authenticated(), request.currentPassword(), request.newPassword());
+        session.signOut();
+        return new Response<>("0000", "密码已修改，请使用新密码重新登录", null);
+    }
+
+    @Override
+    @DeleteMapping("/session")
     public Response<Void> logout() {
         session.signOut();
         return new Response<>("0000", "已退出", null);

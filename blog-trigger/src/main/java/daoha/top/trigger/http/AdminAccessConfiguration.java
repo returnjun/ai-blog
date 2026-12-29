@@ -46,14 +46,20 @@ public class AdminAccessConfiguration implements WebMvcConfigurer, HandlerInterc
     @Override
     public boolean preHandle(HttpServletRequest request, HttpServletResponse response, Object handler)
             throws IOException {
-        String method = request.getMethod();
-        boolean login = "POST".equals(method) && handler instanceof HandlerMethod endpoint
-                && AdminSessionController.class.isAssignableFrom(endpoint.getBeanType())
-                && "login".equals(endpoint.getMethod().getName());
-        if (!login && session.authenticated() == null) {
+        boolean publicAction = "POST".equals(request.getMethod())
+                && handler instanceof HandlerMethod endpoint && isPublicAction(endpoint);
+        if (!publicAction && session.authenticated() == null) {
             return deny(response, 401, "0401", "请先登录");
         }
         return true;
+    }
+
+    // 只为登录和找回密码的两个 POST 操作放行。绑定邮箱和更改密码仍须站主会话。
+    private boolean isPublicAction(HandlerMethod endpoint) {
+        String method = endpoint.getMethod().getName();
+        return (AdminSessionController.class.isAssignableFrom(endpoint.getBeanType()) && method.equals("login"))
+                || (AdminRecoveryController.class.isAssignableFrom(endpoint.getBeanType())
+                    && (method.equals("requestReset") || method.equals("reset")));
     }
 
     private boolean sameOrigin(HttpServletRequest request) {

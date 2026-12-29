@@ -9,5 +9,6 @@ import java.util.Optional;
 public interface IAdminUserRepository {
     Optional<AdminCredential> findLoginCredential(String username);
     Optional<AdminIdentity> findEnabled(long id);
+    boolean changePassword(AdminCredential expected, String newHash);
     boolean initializeIfEmpty(String username, String hash);
 }

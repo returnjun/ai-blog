@@ -54,8 +54,10 @@ class AdminSettingMapperIT extends MapperIntegrationSupport {
         assertNull(users.findById(ownerId()).getEmail());
         jdbc().update("DELETE FROM media_asset WHERE id = ? AND owner_id = ?", avatar, ownerId());
         String nextHash = jdbc().queryForObject("SELECT SHA2(UUID(), 256)", String.class);
-        assertEquals(1, users.changePassword(ownerId(), credential.getPasswordHash(), nextHash));
-        assertEquals(0, users.changePassword(ownerId(), credential.getPasswordHash(), nextHash));
+        var revision = users.findById(ownerId()).getUpdatedAt();
+        assertEquals(0, users.changePassword(ownerId(), credential.getUpdatedAt(), credential.getPasswordHash(), nextHash));
+        assertEquals(1, users.changePassword(ownerId(), revision, credential.getPasswordHash(), nextHash));
+        assertEquals(0, users.changePassword(ownerId(), users.findById(ownerId()).getUpdatedAt(), credential.getPasswordHash(), nextHash));
         assertEquals(nextHash, users.findEnabledByUsername(profile.getUsername()).getPasswordHash());
         assertEquals(1, users.updateStatus(ownerId(), "DISABLED"));
         assertNull(users.findEnabledByUsername(profile.getUsername()));

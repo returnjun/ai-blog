@@ -4,6 +4,7 @@ import daoha.top.infrastructure.dao.po.AdminUserPO;
 import org.apache.ibatis.annotations.Mapper;
 import org.apache.ibatis.annotations.Param;
 
+import java.time.LocalDateTime;
 import java.util.List;
 
 /** 管理员账号的持久化操作。 */
@@ -31,8 +32,9 @@ public interface IAdminUserDao {
     /** 保存昵称、邮箱和头像，传入空值可移除邮箱或头像。更换头像前在同一事务锁定并校验新媒体。 */
     int updateProfile(AdminUserPO admin);
 
-    /** 核对旧哈希后更换密码，返回 0 表示账号或旧凭据已变化。 */
-    int changePassword(@Param("id") long id, @Param("oldHash") String oldHash, @Param("newHash") String newHash);
+    /** 仅允许仍启用、版本与凭据都未变的账号更新密码。 */
+    int changePassword(@Param("id") long id, @Param("revision") LocalDateTime revision,
+                       @Param("oldHash") String oldHash, @Param("newHash") String newHash);
 
     /** 启用或停用指定管理员。 */
     int updateStatus(@Param("id") long id, @Param("status") String status);

@@ -14,10 +14,10 @@ import org.springframework.web.bind.annotation.*;
 public class ReaderSessionController implements IReaderSessionService {
     private final ReaderIdentityService accounts;
     private final ReaderSession session;
-    private final ReaderIdentityLimits limits;
+    private final IdentityLimits limits;
     private final InteractionAuthorGuard authors;
 
-    public ReaderSessionController(ReaderIdentityService accounts, ReaderSession session, ReaderIdentityLimits limits,
+    public ReaderSessionController(ReaderIdentityService accounts, ReaderSession session, IdentityLimits limits,
                                    InteractionAuthorGuard authors) {
         this.accounts = accounts;
         this.session = session;

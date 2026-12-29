@@ -6,7 +6,7 @@
 
 - 新站可以初始化空库。在进程环境中同时设置 `PERSONAL_SITE_ADMIN_USERNAME` 和 `PERSONAL_SITE_ADMIN_PASSWORD`，首次启动时创建站主。密码至少 12 个字符，UTF-8 最多 72 字节。登录验证后移除这两个变量并重启，已建账号保留。
 - 搬迁旧站时，先停写并保留一份独立、可恢复的备份。备份完整的 MySQL `personal_site` 库，包括表、数据、触发器、存储过程与函数，以及后端工作目录下的 `data/uploads`。如配置了 `PERSONAL_SITE_UPLOAD_DIR`，以配置路径为准。使用本地模型主密钥时另存 `data/private/studio-gateway.key`。使用 `PERSONAL_SITE_AI_MASTER_KEY` 时在新环境提供相同的值。
-- 在空的目标数据库恢复完整备份，核对例程与触发器的 DEFINER 在目标 MySQL 可用。已有数据只补尚未执行的迁移。本版最后九步为 22 移除分类、23 改为评论直接发布、24 增加累计访客、25 增加首页友链、26 增加全站浏览量、27 增加同页浏览去重、28 增加 SEO 与网址历史、29 改为按日统计访客和浏览、30 按两项之和校准总浏览，每步只执行一次。执行前停掉旧应用。已有 `article.category_id` 列则先核实 22，以 `article_comment.status` 默认值变为 `PUBLISHED` 核实 23。切勿在当前站点重放初始化。
+- 在空的目标数据库恢复完整备份，核对例程与触发器的 DEFINER 在目标 MySQL 可用。已有数据只补尚未执行的迁移。本版最后十步为 22 移除分类、23 改为评论直接发布、24 增加累计访客、25 增加首页友链、26 增加全站浏览量、27 增加同页浏览去重、28 增加 SEO 与网址历史、29 改为按日统计访客和浏览、30 按两项之和校准总浏览、31 新增站主找回邮箱和验证码，每步只执行一次。执行前停掉旧应用。已有 `article.category_id` 列则先核实 22，以 `article_comment.status` 默认值变为 `PUBLISHED` 核实 23。切勿在当前站点重放初始化。
 - 若已完成 23 且尚无 `site_visitor` 和 `site_visitor_total`，在 `personal_site` 库执行 `docs/dev-ops/mysql/sql/24_site_visitors.sql`。仅在第 24 步完成时核对 `SELECT visitor_count, (SELECT COUNT(*) FROM site_visitor) AS distinct_visitors FROM site_visitor_total WHERE id = 1` 返回一行且两数一致。迁移只计入当时在线的浏览器。后续迁移站点时一并备份这两张表。
 - 已完成 24 且没有 `friend_link` 表的旧站，在 `personal_site` 库执行一次 `docs/dev-ops/mysql/sql/25_friend_links.sql`。首次建表不会添加友链。启动新版 Java 和 Node 后，检查 `GET /api/v1/friend-links` 返回空数组，`/admin/friend-links` 可直接打开。
 - 已完成 25 的旧站若没有 `site_visitor_total.view_count` 和 `site_page_view`，在 `personal_site` 库执行一次 `docs/dev-ops/mysql/sql/26_site_views.sql`。完成后续迁移并启动新版后确认 `GET /api/v1/analytics/site` 同时返回 `siteVisitors` 和 `siteViews`。该脚本将新增的全站浏览量初始化为零，保留已有访客和文章阅读量。
@@ -15,6 +15,7 @@
 - 已完成 27 的旧站，先停写并完整备份，包含触发器。用支持 `DELIMITER` 的 MySQL 客户端，选中站点数据库，以有建表和创建触发器权限的账号执行 [28_article_seo.sql](mysql/sql/28_article_seo.sql)。检查 `article_seo`、`article_public_slug` 两张表与 `ai_article_public_slug`、`au_article_public_slug` 两个触发器。全新 Docker 卷自动执行。已导入包含这两张表及触发器的整库备份时跳过。初次迁移仅记录当时公开的网址，之后的地址变更自动记录。
 - 已完成 28 且尚无 `site_visitor_total.home_view_count` 的站点，在停写并完整备份后，使用 MySQL 客户端选中站点库，执行一次 [29_daily_analytics.sql](mysql/sql/29_daily_analytics.sql)。已含 29 的备份和全新 Docker 卷跳过。该脚本保留旧总量，文章分项读取已有文章阅读合计，不重复相加。若旧总量低于文章阅读，则补足差额。无法还原历史首页次数，首页分项从零开始。旧访客无时间戳，迁移当天对已登记的浏览器不再新增人次。此后只保留当天去重凭据，访客累计量从汇总表读取。
 - 已完成 29 的旧站，先备份并核对 `site_visitor_total`。执行 [30_reconcile_view_totals.sql](mysql/sql/30_reconcile_view_totals.sql) 将 `view_count` 校准为 `home_view_count + article_view_count`，不再计入旧口径下无法归类的浏览。该脚本只更新汇总行，保留访客人次、首页浏览和每篇文章的阅读量。全新 Docker 卷会自动执行。
+- 已完成 30 的旧站，执行 [31_admin_password_recovery.sql](mysql/sql/31_admin_password_recovery.sql) 新建 `admin_recovery_email` 和 `admin_recovery_challenge` 两张表。全新 Docker 卷自动执行。该脚本保留既有账号和密码，联系邮箱不会自动成为找回邮箱。站主应在仍能登录时，通过写作台验证并绑定找回邮箱。发信沿用已配置的 SMTP。
 - 新版后端与前端一起更新。检查 `GET /api/v1/analytics/site` 的 `siteVisitors`、`siteViews`、`homeViews`、`articleViews`。确认 `siteViews = homeViews + articleViews`。在独立测试站同一天打开首页和两篇文章并重复刷新，预期增量分别是 1、3、1、2。站点日界使用 `site_timezone`。
 - 保留原站和首次备份直到验收完成。验收时关闭旧实例的定时任务，避免两端同时发信或发文。回滚时先停写，再用同一时间点的数据、文件、旧代码和密钥恢复。不要用旧应用直接连接已迁移的库。
 

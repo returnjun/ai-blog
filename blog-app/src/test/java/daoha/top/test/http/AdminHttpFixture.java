@@ -27,7 +27,10 @@ public final class AdminHttpFixture implements AutoCloseable {
     }
 
     public static AdminHttpFixture create(IAdminUserDao dao, TestRestTemplate http) {
-        String password = UUID.randomUUID().toString();
+        return create(dao, http, UUID.randomUUID().toString());
+    }
+
+    static AdminHttpFixture create(IAdminUserDao dao, TestRestTemplate http, String password) {
         AdminUserPO row = new AdminUserPO();
         row.setUsername("http-" + UUID.randomUUID());
         row.setNickname("测试站主");

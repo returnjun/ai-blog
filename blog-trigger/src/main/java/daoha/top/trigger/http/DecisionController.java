@@ -9,7 +9,7 @@ import daoha.top.domain.decision.model.entity.DecisionComment;
 import daoha.top.domain.decision.model.valobj.DecisionAuthor;
 import daoha.top.domain.decision.model.valobj.DecisionPhotos;
 import daoha.top.domain.decision.service.DecisionBoardService;
-import daoha.top.domain.identity.service.ReaderAccessException;
+import daoha.top.domain.identity.service.IdentityAccessException;
 import daoha.top.types.exception.SiteException;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
@@ -126,7 +126,7 @@ public class DecisionController implements IDecisionService {
             default -> throw SiteException.invalid("发言身份无效");
         };
         if (selected == null && (required || as != null))
-            throw new ReaderAccessException(ReaderAccessException.Reason.UNAUTHORIZED, "请先登录读者账号或站主账号");
+            throw new IdentityAccessException(IdentityAccessException.Reason.UNAUTHORIZED, "请先登录读者账号或站主账号");
         var viewer = new Viewer(selected, member != null && owner != null);
         authors.check(viewer.actorKey());
         return viewer;

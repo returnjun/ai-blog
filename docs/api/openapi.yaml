@@ -1523,6 +1523,140 @@ paths:
           $ref: '#/components/responses/Error401'
         '403':
           $ref: '#/components/responses/Error403'
+  /api/v1/admin/password:
+    put:
+      operationId: changeAdminPassword
+      tags: [身份与会话]
+      summary: 修改当前登录站主的密码
+      description: 账号取自服务端会话。当前密码错误或新密码不合规返回 400，校验期间账号发生变化返回 409。成功后该账号的所有后台会话失效，请用新密码重新登录。读者会话保持有效。
+      security: [{adminSession: []}]
+      parameters:
+        - $ref: '#/components/parameters/WriteHeader'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/AdminPasswordRequest'}
+      responses:
+        '200': {$ref: '#/components/responses/OkVoid'}
+        '400': {$ref: '#/components/responses/Error400'}
+        '401': {$ref: '#/components/responses/Error401'}
+        '403': {$ref: '#/components/responses/Error403'}
+        '409': {$ref: '#/components/responses/Error409'}
+  /api/v1/admin/recovery-email:
+    get:
+      operationId: getAdminRecoveryEmail
+      tags: [身份与会话]
+      summary: 查看本人的找回邮箱绑定状态
+      security: [{adminSession: []}]
+      responses:
+        '200': {$ref: '#/components/responses/AdminRecoveryStatus'}
+        '401': {$ref: '#/components/responses/Error401'}
+        '403': {$ref: '#/components/responses/Error403'}
+    put:
+      operationId: bindAdminRecoveryEmail
+      tags: [身份与会话]
+      summary: 确认绑定或更换写作台找回邮箱
+      description: 验证码仅适用于当前站主申请的邮箱。成功后清除当前站主所有未使用的验证码，保留登录会话。
+      security: [{adminSession: []}]
+      parameters:
+        - $ref: '#/components/parameters/WriteHeader'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [email, code]
+              properties:
+                email: {type: string, format: email, maxLength: 254, writeOnly: true}
+                code: {$ref: '#/components/schemas/AdminRecoveryCode'}
+      responses:
+        '200': {$ref: '#/components/responses/AdminRecoveryStatus'}
+        '400': {$ref: '#/components/responses/Error400'}
+        '401': {$ref: '#/components/responses/Error401'}
+        '403': {$ref: '#/components/responses/Error403'}
+        '409': {$ref: '#/components/responses/Error409'}
+        '429': {$ref: '#/components/responses/Error429'}
+  /api/v1/admin/recovery-email/code:
+    post:
+      operationId: requestAdminBindingCode
+      tags: [身份与会话]
+      summary: 向待绑定邮箱发送写作台验证码
+      description: 先校验当前密码。发码后 60 秒内不可再次发送，旧邮箱在新邮箱通过验证之前保持有效。
+      security: [{adminSession: []}]
+      parameters:
+        - $ref: '#/components/parameters/WriteHeader'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [email, currentPassword]
+              properties:
+                email: {type: string, format: email, maxLength: 254, writeOnly: true}
+                currentPassword: {$ref: '#/components/schemas/AdminPasswordRequest/properties/currentPassword'}
+      responses:
+        '200': {$ref: '#/components/responses/OkVoid'}
+        '400': {$ref: '#/components/responses/Error400'}
+        '401': {$ref: '#/components/responses/Error401'}
+        '403': {$ref: '#/components/responses/Error403'}
+        '409': {$ref: '#/components/responses/Error409'}
+        '429': {$ref: '#/components/responses/Error429'}
+        '503': {$ref: '#/components/responses/Error503'}
+  /api/v1/admin/password-recovery/code:
+    post:
+      operationId: requestAdminResetCode
+      tags: [身份与会话]
+      summary: 请求写作台密码找回验证码
+      description: 仅向匹配启用账号的已验证邮箱发送。未绑定、信息不匹配与 60 秒内重复请求返回相同成功提示，不发新邮件。
+      security: []
+      parameters:
+        - $ref: '#/components/parameters/WriteHeader'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [username, email]
+              properties:
+                username: {type: string, minLength: 1, maxLength: 50}
+                email: {type: string, format: email, maxLength: 254, writeOnly: true}
+      responses:
+        '200': {$ref: '#/components/responses/OkVoid'}
+        '400': {$ref: '#/components/responses/Error400'}
+        '403': {$ref: '#/components/responses/Error403'}
+        '429': {$ref: '#/components/responses/Error429'}
+        '503': {$ref: '#/components/responses/Error503'}
+  /api/v1/admin/password-recovery:
+    post:
+      operationId: resetAdminPassword
+      tags: [身份与会话]
+      summary: 通过邮箱验证码重置写作台密码
+      description: 验证后一次性核销，所有旧写作台登录失效。找回成功后需要使用新密码登录。
+      security: []
+      parameters:
+        - $ref: '#/components/parameters/WriteHeader'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [username, email, code, newPassword]
+              properties:
+                username: {type: string, minLength: 1, maxLength: 50}
+                email: {type: string, format: email, maxLength: 254, writeOnly: true}
+                code: {$ref: '#/components/schemas/AdminRecoveryCode'}
+                newPassword: {$ref: '#/components/schemas/AdminPasswordRequest/properties/newPassword'}
+      responses:
+        '200': {$ref: '#/components/responses/OkVoid'}
+        '400': {$ref: '#/components/responses/Error400'}
+        '403': {$ref: '#/components/responses/Error403'}
+        '409': {$ref: '#/components/responses/Error409'}
+        '429': {$ref: '#/components/responses/Error429'}
   /api/v1/music:
     get:
       operationId: listMusic
@@ -2854,6 +2988,22 @@ components:
         example: '1'
       required: true
   responses:
+    AdminRecoveryStatus:
+      description: 仅显示绑定状态和脱敏后的邮箱。
+      content:
+        application/json:
+          schema:
+            type: object
+            required: [code, info, data]
+            properties:
+              code: {type: string, enum: ['0000']}
+              info: {type: string}
+              data:
+                type: object
+                required: [bound, maskedEmail]
+                properties:
+                  bound: {type: boolean}
+                  maskedEmail: {type: string, nullable: true}
     OkFutureLetterSummary:
       description: 新信或重复请求对应的原信件摘要。
       headers:
@@ -3122,7 +3272,7 @@ components:
               info: {type: string}
               data: {$ref: '#/components/schemas/CommentSettings'}
     Error429:
-      description: 读者身份操作过于频繁，请稍后再试。
+      description: 身份操作过于频繁，请稍后再试。
       content:
         application/json:
           schema:
@@ -4408,6 +4558,29 @@ components:
             open: {type: boolean, description: 是否允许新留言。}
             page: {type: integer, minimum: 1}
             pageSize: {type: integer, minimum: 1, maximum: 100}
+    AdminRecoveryCode:
+      type: string
+      writeOnly: true
+      pattern: '^[0-9]{6}$'
+      description: 保留前导零，15 分钟内有效，重发替换旧码，错误 5 次失效。绑定与找回验证码不能混用。
+    AdminPasswordRequest:
+      type: object
+      required: [currentPassword, newPassword]
+      properties:
+        currentPassword:
+          type: string
+          format: password
+          writeOnly: true
+          minLength: 1
+          maxLength: 72
+          description: 当前登录密码，UTF-8 最多 72 字节，保留首尾空格。
+        newPassword:
+          type: string
+          format: password
+          writeOnly: true
+          minLength: 12
+          maxLength: 72
+          description: 新密码须与当前密码不同，至少 12 个 Unicode 字符，UTF-8 最多 72 字节，不能全为空白或含回车换行，保留首尾空格。
     AdminLoginRequest:
       type: object
       required:

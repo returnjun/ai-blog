@@ -4,8 +4,6 @@ import com.fasterxml.jackson.databind.JsonNode;
 import daoha.top.domain.letter.adapter.repository.IFutureLetterRepository;
 import daoha.top.domain.letter.service.FutureLetterDelivery;
 import daoha.top.infrastructure.dao.IAdminUserDao;
-import jakarta.mail.Session;
-import jakarta.mail.internet.MimeMessage;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable;
@@ -17,15 +15,8 @@ import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
 
-import java.io.InputStream;
-import java.nio.file.Files;
-import java.nio.file.Path;
-import java.util.Comparator;
 import java.util.Map;
-import java.util.Properties;
 import java.util.UUID;
-import java.util.concurrent.TimeUnit;
-import java.util.regex.Pattern;
 
 import static org.junit.jupiter.api.Assertions.*;
 
@@ -35,9 +26,7 @@ import static org.junit.jupiter.api.Assertions.*;
 @EnabledIfEnvironmentVariable(named = "BLOG_TEST_INBOX_PYTHON", matches = ".+")
 class ReaderIdentityHttpIT {
     private static final String ROOT = "/api/v1/reader";
-    private static final Pattern CODE = Pattern.compile("(?m)^([0-9]{6})\\s*$");
-    private static Path inbox;
-    private static Process smtp;
+    private static final LocalSmtpInbox MAIL = new LocalSmtpInbox();
     @Autowired private TestRestTemplate http;
     @Autowired private JdbcTemplate db;
     @Autowired private IAdminUserDao admins;
@@ -45,37 +34,13 @@ class ReaderIdentityHttpIT {
     @Autowired private IFutureLetterRepository letters;
 
     @DynamicPropertySource
-    static synchronized void mailSettings(DynamicPropertyRegistry properties) throws Exception {
-        if (smtp == null) {
-            inbox = Files.createTempDirectory("blog-it-mail-");
-            Path script = Path.of(ReaderIdentityHttpIT.class.getResource("/mail/local_inbox.py").toURI());
-            smtp = new ProcessBuilder(System.getenv("BLOG_TEST_INBOX_PYTHON"), script.toString(), inbox.toString())
-                    .redirectErrorStream(true).start();
-            long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(10);
-            while ((!Files.exists(inbox.resolve("port")) || Files.size(inbox.resolve("port")) == 0)
-                    && smtp.isAlive() && System.nanoTime() < deadline) Thread.sleep(40);
-            assertTrue(smtp.isAlive() && Files.exists(inbox.resolve("port")), "回环 SMTP 启动失败，需要 Python 3.8–3.11");
-        }
-        String port = Files.readString(inbox.resolve("port")).strip();
-        properties.add("spring.mail.host", () -> "127.0.0.1");
-        properties.add("spring.mail.port", () -> port);
-        properties.add("spring.mail.properties[mail.smtp.auth]", () -> "false");
-        properties.add("spring.mail.properties[mail.smtp.starttls.enable]", () -> "false");
-        properties.add("spring.mail.properties[mail.smtp.ssl.enable]", () -> "false");
-        properties.add("personal-site.reader.mail-from", () -> "blog@example.test");
+    static void mailSettings(DynamicPropertyRegistry properties) throws Exception {
+        MAIL.configure(properties);
     }
 
     @AfterAll
     static void closeMailbox() throws Exception {
-        if (smtp != null) {
-            smtp.destroyForcibly();
-            assertTrue(smtp.waitFor(5, TimeUnit.SECONDS));
-        }
-        if (inbox != null) {
-            try (var paths = Files.walk(inbox)) {
-                for (Path path : paths.sorted(Comparator.reverseOrder()).toList()) Files.deleteIfExists(path);
-            }
-        }
+        MAIL.close();
     }
 
     @Test
@@ -94,7 +59,7 @@ class ReaderIdentityHttpIT {
             String change = "/api/v1/admin/readers/" + readerId + "/status";
             expect(lookup, HttpMethod.GET, null, both, HttpStatus.NOT_FOUND);
             expect(change, HttpMethod.PUT, Map.of("status", "ACTIVE"), both, HttpStatus.NOT_FOUND);
-            String verification = codeFor(email, "验证注册邮箱");
+            String verification = MAIL.codeFor(email, "验证注册邮箱");
             String stored = db.queryForObject("SELECT code_hash FROM reader_challenge WHERE reader_id=? AND purpose='VERIFY'", String.class, readerId);
             assertNotNull(stored);
             assertTrue(stored.startsWith("$2"));
@@ -126,7 +91,7 @@ class ReaderIdentityHttpIT {
             both.set(HttpHeaders.COOKIE, adminCookie + "; " + cookie2);
 
             send("/password/forgot", address, both, HttpStatus.OK);
-            String resetCode = codeFor(email, "重置读者密码");
+            String resetCode = MAIL.codeFor(email, "重置读者密码");
             var reset = Map.of("email", email, "code", resetCode, "password", nextPassword);
             send("/password/reset", Map.of("email", email, "code", verification, "password", nextPassword), both, HttpStatus.BAD_REQUEST);
             send("/password/reset", reset, both, HttpStatus.OK);
@@ -177,14 +142,14 @@ class ReaderIdentityHttpIT {
             send("/registration", address, headers, HttpStatus.FORBIDDEN);
             headers = AdminHttpFixture.writeHeaders();
             send("/registration", address, headers, HttpStatus.OK);
-            String code = codeFor(email, "验证注册邮箱");
+            String code = MAIL.codeFor(email, "验证注册邮箱");
             db.update("UPDATE reader_challenge SET expires_at=UTC_TIMESTAMP(6) - INTERVAL 1 SECOND "
                     + "WHERE reader_id=(SELECT id FROM reader_account WHERE email=?)", email);
             send("/verification", Map.of("email", email, "code", code, "password", UUID.randomUUID().toString(),
                     "nickname", "过期测试"), headers, HttpStatus.BAD_REQUEST);
             assertEquals("PENDING", state(email));
             send("/registration", address, headers, HttpStatus.OK);
-            String latest = codeFor(email, "验证注册邮箱", code);
+            String latest = MAIL.codeFor(email, "验证注册邮箱", code);
             send("/verification", Map.of("email", email, "code", code, "password", UUID.randomUUID().toString(),
                     "nickname", "重发测试"), headers, HttpStatus.BAD_REQUEST);
             send("/verification", Map.of("email", email, "code", latest, "password", UUID.randomUUID().toString(),
@@ -242,21 +207,13 @@ class ReaderIdentityHttpIT {
         assertTrue(delivery.deliverNext());
         assertEquals(1L, db.queryForObject("SELECT COUNT(*) FROM future_letter WHERE reader_id=? AND status='FAILED'",
                 Long.class, reader));
-        int received = 0;
-        try (var files = Files.list(inbox.resolve("maildir/new"))) {
-            for (Path path : files.toList()) {
-                try (InputStream input = Files.newInputStream(path)) {
-                    var mail = new MimeMessage(Session.getInstance(new Properties()), input);
-                    if (!email.equals(mail.getHeader("To", ""))) continue;
-                    assertEquals(1, mail.getAllRecipients().length);
-                    assertTrue(mail.getSubject().contains("给以后的我"));
-                    assertTrue(mail.isMimeType("text/plain"));
-                    assertTrue(((String) mail.getContent()).contains("还记得第一次写信吗？"));
-                    received++;
-                }
-            }
-        }
-        assertEquals(1, received);
+        var received = MAIL.messages(email);
+        assertEquals(1, received.size());
+        var mail = received.get(0);
+        assertEquals(1, mail.getAllRecipients().length);
+        assertTrue(mail.getSubject().contains("给以后的我"));
+        assertTrue(mail.isMimeType("text/plain"));
+        assertTrue(((String) mail.getContent()).contains("还记得第一次写信吗？"));
     }
 
     private void cleanup(String email) {
@@ -281,26 +238,5 @@ class ReaderIdentityHttpIT {
         var result = http.exchange(path, method, new HttpEntity<>(body, headers), JsonNode.class);
         assertEquals(status, result.getStatusCode(), () -> method + " " + path + " " + result.getBody());
         return result;
-    }
-
-    private String codeFor(String email, String subject) throws Exception {
-        return codeFor(email, subject, null);
-    }
-
-    private String codeFor(String email, String subject, String olderCode) throws Exception {
-        try (var files = Files.list(inbox.resolve("maildir/new"))) {
-            for (Path path : files.toList()) {
-                try (InputStream input = Files.newInputStream(path)) {
-                    MimeMessage mail = new MimeMessage(Session.getInstance(new Properties()), input);
-                    if (!email.equals(mail.getHeader("To", "")) || !mail.getSubject().contains(subject)) continue;
-                    assertTrue(mail.getSubject().contains("春日部邮局"));
-                    var matcher = CODE.matcher((String) mail.getContent());
-                    assertTrue(matcher.find(), "实际收到的 MIME 邮件缺少验证码");
-                    String received = matcher.group(1);
-                    if (!received.equals(olderCode)) return received;
-                }
-            }
-        }
-        throw new AssertionError("没有找到寄给本测试读者的邮件");
     }
 }
