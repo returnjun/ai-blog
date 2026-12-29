@@ -1,0 +1,46 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="daoha.top.infrastructure.dao.IAdminRecoveryDao">
+    <select id="lockEnabled" resultType="daoha.top.infrastructure.dao.po.AdminUserPO" useCache="false" flushCache="true">
+        SELECT id, username, nickname, password_hash AS passwordHash, updated_at AS updatedAt
+        FROM admin_user WHERE username = #{username} AND status = 'ENABLED' FOR UPDATE
+    </select>
+
+    <select id="verifiedEmail" resultType="string" useCache="false">
+        SELECT email FROM admin_recovery_email WHERE admin_id = #{id}
+    </select>
+    <insert id="bind">
+        INSERT INTO admin_recovery_email (admin_id, email) VALUES (#{id}, #{email})
+        ON DUPLICATE KEY UPDATE email = #{email}, verified_at = UTC_TIMESTAMP(6)
+    </insert>
+
+    <select id="coolingDown" resultType="boolean" useCache="false">
+        SELECT EXISTS (
+            SELECT 1 FROM admin_recovery_challenge
+            WHERE admin_id = #{id} AND purpose = #{purpose}
+              AND created_at &gt; UTC_TIMESTAMP(6) - INTERVAL 60 SECOND
+        )
+    </select>
+    <select id="previousHash" resultType="string" useCache="false">
+        SELECT code_hash FROM admin_recovery_challenge
+        WHERE admin_id = #{id} AND purpose = #{purpose}
+    </select>
+    <insert id="replace">
+        INSERT INTO admin_recovery_challenge (admin_id, purpose, email, account_revision, code_hash, expires_at)
+        VALUES (#{id}, #{purpose}, #{email}, #{revision}, #{hash}, UTC_TIMESTAMP(6) + INTERVAL 15 MINUTE)
+        ON DUPLICATE KEY UPDATE email = #{email}, account_revision = #{revision}, code_hash = #{hash},
+            attempts_left = DEFAULT, created_at = UTC_TIMESTAMP(6), expires_at = UTC_TIMESTAMP(6) + INTERVAL 15 MINUTE
+    </insert>
+    <select id="activeHash" resultType="string" useCache="false">
+        SELECT code_hash FROM admin_recovery_challenge
+        WHERE admin_id = #{id} AND purpose = #{purpose} AND email = #{email}
+          AND account_revision = #{revision} AND expires_at &gt; UTC_TIMESTAMP(6) AND attempts_left &gt; 0
+    </select>
+    <update id="failedAttempt">
+        UPDATE admin_recovery_challenge SET attempts_left = attempts_left - 1
+        WHERE admin_id = #{id} AND purpose = #{purpose} AND attempts_left &gt; 0
+    </update>
+    <delete id="clear">
+        DELETE FROM admin_recovery_challenge WHERE admin_id = #{id}
+    </delete>
+</mapper>
