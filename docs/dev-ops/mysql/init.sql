@@ -34,3 +34,5 @@ SOURCE /opt/personal-site/sql/30_reconcile_view_totals.sql;
 SOURCE /opt/personal-site/sql/31_admin_password_recovery.sql;
 SOURCE /opt/personal-site/sql/32_article_series.sql;
 SOURCE /opt/personal-site/sql/33_series_management.sql;
+SOURCE /opt/personal-site/sql/34_showcase_publication_time.sql;
+SOURCE /opt/personal-site/sql/35_pocket_tools.sql;

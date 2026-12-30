@@ -6,16 +6,17 @@ import java.time.Instant;
 public final class ToolEntryDTO {
     private ToolEntryDTO() {}
 
-    /** PUT 提交完整编辑字段及读取到的 version；新建草稿可省略 version。 */
+    /** PUT 提交完整编辑字段及读取到的 version。省略 publicationTime 保留原值，空串仅取消草稿预设。 */
     public record Edit(String name, String slug, String description, Long iconMediaId, String entryUrl,
-                       String visibility, Integer sortOrder, Integer version) {}
+                       String visibility, Integer sortOrder, Integer version, String publicationTime) {}
 
     /** 公开页面需要的字段。 */
     public record Public(long id, String name, String slug, String description, Long iconMediaId,
-                         String entryUrl, Integer sortOrder) {}
+                         String entryUrl, Integer sortOrder, Instant publishedAt) {}
 
     /** 后台详情包含状态、乐观锁版本、回收时间及创建和更新时间。 */
     public record Admin(long id, String name, String slug, String description, Long iconMediaId,
                         String entryUrl, String visibility, Integer sortOrder, String status, int version,
-                        Instant deletedAt, Instant createdAt, Instant updatedAt) {}
+                        Instant deletedAt, Instant createdAt, Instant updatedAt,
+                        Instant publishedAt, Instant draftPublishedAt) {}
 }

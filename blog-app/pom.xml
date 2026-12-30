@@ -94,6 +94,13 @@
         <finalName>blog-app</finalName>
         <resources>
             <resource>
+                <directory>../docs/dev-ops/mysql/sql</directory>
+                <targetPath>bootstrap</targetPath>
+                <includes>
+                    <include>35_pocket_tools.sql</include>
+                </includes>
+            </resource>
+            <resource>
                 <directory>src/main/resources</directory>
                 <filtering>true</filtering>
                 <excludes>

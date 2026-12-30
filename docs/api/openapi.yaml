@@ -4570,6 +4570,8 @@ components:
         AUTO 支持对本人单篇文章或独立页面读取 SEO 设置、检查并给出建议，或根据明确要求保存搜索标题、描述、封面替代文字和收录偏好。
         对话中只更新明确指定的项目，清空文本需明确说明。重置全部 SEO 文本保留 noIndex，切换收录偏好需要单独明确表达。
         SEO 修改不更改正文、可见性或发布状态。确认实际保存结果请查看助手回复或重新读取该文章的 SEO 设置。
+        AUTO 还可以按名称或编号查询和编辑作品、工具。写入前先展示变更，用户在同一会话单独回复“确认修改”或“取消”。
+        修改发布时间时，未给时区的日期和时间使用北京时间。保存时核对原记录归属和版本，保留未指定的字段。
       oneOf:
         - properties:
             action: {type: string, nullable: true, enum: [AUTO, null]}
@@ -5454,9 +5456,19 @@ components:
           format: int32
           minimum: 0
           description: 取上次读取或成功写入时返回的版本。
+    ShowcasePublicationTime:
+      type: string
+      nullable: true
+      description: >-
+        可选的标注发布时间。使用带时区偏移的 ISO 8601 时间，最多六位小数，不得在未来。
+        省略或 null 保留原值，空字符串清除草稿预设。首次发布时没有预设则使用服务器当前时间。
+        已发布或已下线的记录可以修改原发布时间。此字段不预约发布，也不改变目录展示顺序。
+      example: '2025-12-24T15:30:00+08:00'
     ProjectFields:
       type: object
       properties:
+        publicationTime:
+          $ref: '#/components/schemas/ShowcasePublicationTime'
         name:
           type: string
           maxLength: 200
@@ -5523,7 +5535,7 @@ components:
           required:
             - slug
     ProjectUpdate:
-      description: 完整保存编辑字段。提交最新版本，缺省字段会按默认值或 null 写入。
+      description: 完整保存编辑字段并提交最新版本。缺省 publicationTime 保留原时间，其他缺省字段按默认值或 null 写入。
       allOf:
         - $ref: '#/components/schemas/ProjectFields'
         - type: object
@@ -5540,6 +5552,7 @@ components:
       description: 访客列表项和详情使用相同字段。
       type: object
       required:
+        - publishedAt
         - id
         - name
         - slug
@@ -5553,6 +5566,11 @@ components:
         - featuredRank
         - sortOrder
       properties:
+        publishedAt:
+          type: string
+          format: date-time
+          nullable: true
+          description: 作品标注的发布时间。未发布的草稿为 null。
         id:
           type: integer
           format: int64
@@ -5620,12 +5638,18 @@ components:
         - $ref: '#/components/schemas/ProjectPublic'
         - type: object
           required:
+            - draftPublishedAt
             - status
             - version
             - deletedAt
             - createdAt
             - updatedAt
           properties:
+            draftPublishedAt:
+              type: string
+              format: date-time
+              nullable: true
+              description: 未发布草稿的预设时间，首次发布后清空。
             status:
               type: string
               enum:
@@ -5654,6 +5678,8 @@ components:
     ToolFields:
       type: object
       properties:
+        publicationTime:
+          $ref: '#/components/schemas/ShowcasePublicationTime'
         name:
           type: string
           maxLength: 100
@@ -5698,7 +5724,7 @@ components:
           required:
             - slug
     ToolUpdate:
-      description: 完整保存编辑字段。提交最新版本，缺省字段会按默认值或 null 写入。
+      description: 完整保存编辑字段并提交最新版本。缺省 publicationTime 保留原时间，其他缺省字段按默认值或 null 写入。
       allOf:
         - $ref: '#/components/schemas/ToolFields'
         - type: object
@@ -5715,6 +5741,7 @@ components:
       description: 访客列表项和详情使用相同字段。
       type: object
       required:
+        - publishedAt
         - id
         - name
         - slug
@@ -5723,6 +5750,11 @@ components:
         - entryUrl
         - sortOrder
       properties:
+        publishedAt:
+          type: string
+          format: date-time
+          nullable: true
+          description: 工具标注的发布时间。未发布的草稿为 null。
         id:
           type: integer
           format: int64
@@ -5761,6 +5793,7 @@ components:
         - $ref: '#/components/schemas/ToolPublic'
         - type: object
           required:
+            - draftPublishedAt
             - visibility
             - status
             - version
@@ -5768,6 +5801,11 @@ components:
             - createdAt
             - updatedAt
           properties:
+            draftPublishedAt:
+              type: string
+              format: date-time
+              nullable: true
+              description: 未发布草稿的预设时间，首次发布后清空。
             visibility:
               type: string
               enum:

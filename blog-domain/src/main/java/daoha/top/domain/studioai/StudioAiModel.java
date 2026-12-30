@@ -29,6 +29,8 @@ public interface StudioAiModel {
         Optional<ArticleRead> singleArticleRead();
         String searchProjects(String query, int page);
         String readProject(long projectId, int offset);
+        String searchCatalogTools(String query, int page);
+        String readCatalogTool(long toolId, int offset);
         String searchMemory(String query, int page);
         String readMemory(int offset);
         String readAttachment(long fileId, int offset);

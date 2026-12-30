@@ -65,7 +65,7 @@ cd blog
 
 **2. 初始化 MySQL**
 
-本地默认使用 `127.0.0.1:3306/personal_site`。新库先执行[建库脚本](docs/dev-ops/mysql/sql/00_create_personal_site.sql)和[基础七表](docs/dev-ops/mysql/sql/personal_site_v1_7_tables.sql)，再按顺序执行 [SQL 目录](docs/dev-ops/mysql/sql)中的 `02` 至 `33` 号迁移。已有库请先[备份、停写并核对版本](docs/dev-ops/DEPLOY.md)，只补尚未执行的脚本。
+本地默认使用 `127.0.0.1:3306/personal_site`。新库先执行[建库脚本](docs/dev-ops/mysql/sql/00_create_personal_site.sql)和[基础七表](docs/dev-ops/mysql/sql/personal_site_v1_7_tables.sql)，再按顺序执行 [SQL 目录](docs/dev-ops/mysql/sql)中的 `02` 至 `35` 号迁移。已有库请先[备份、停写并核对版本](docs/dev-ops/DEPLOY.md)，只补尚未执行的脚本。
 
 <details>
 <summary>查看完整的 SQL 顺序、升级注意事项和可选的历史归档</summary>
@@ -83,6 +83,7 @@ Docker 新数据卷由 [init.sql](docs/dev-ops/mysql/init.sql) 加载下列脚�
 | 迁移 22–25 | [22 移除文章分类](docs/dev-ops/mysql/sql/22_remove_article_categories.sql) · [23 文章评论直接发布](docs/dev-ops/mysql/sql/23_publish_article_comments.sql) · [24 全站累计访客](docs/dev-ops/mysql/sql/24_site_visitors.sql) · [25 首页友链](docs/dev-ops/mysql/sql/25_friend_links.sql) |
 | 迁移 26–29 | [26 累计浏览量](docs/dev-ops/mysql/sql/26_site_views.sql) · [27 同页浏览去重](docs/dev-ops/mysql/sql/27_site_page_view_window.sql) · [28 文章 SEO 和公开网址记录](docs/dev-ops/mysql/sql/28_article_seo.sql) · [29 按日统计访问](docs/dev-ops/mysql/sql/29_daily_analytics.sql) |
 | 迁移 30–33 | [30 按分项校准累计浏览量](docs/dev-ops/mysql/sql/30_reconcile_view_totals.sql) · [31 写作台找回邮箱](docs/dev-ops/mysql/sql/31_admin_password_recovery.sql) · [32 文章专栏](docs/dev-ops/mysql/sql/32_article_series.sql) · [33 专栏管理](docs/dev-ops/mysql/sql/33_series_management.sql) |
+| 迁移 34–35 | [34 作品和工具发布时间](docs/dev-ops/mysql/sql/34_showcase_publication_time.sql) · [35 内置工具入库](docs/dev-ops/mysql/sql/35_pocket_tools.sql) |
 
 已升级到第 18 号迁移的库，先执行 19 创建 `photo_album` 与 `photo_album_item` 两张表，媒体删除保护也依赖这两张表。再执行 20 关闭已有 `about` 页面评论，保留正文、版本、发表时间和历史留言。原先开启评论的页面会由数据库触发器更新修改时间。第 20 号迁移不会创建页面，也不会改动其他文章的评论开关。第 21 号迁移创建 `future_letter` 表，保存读者信件及投递状态。
 
@@ -151,7 +152,7 @@ npm start
 
 前端联调使用 [OpenAPI 3.0.3 接口文档](docs/api/openapi.yaml)。将该文件导入 Apifox、Postman 或本地 Swagger 工具即可查看参数、请求体、返回字段及错误。
 
-独立前端的公开页面有 `/`、`/articles`、`/articles/{slug}`、`/projects`、`/projects/{slug}`、`/tools`、`/tools/future-letter`、`/catalog/tools/{slug}`、`/albums`、`/albums/{id}` 和 `/about`。“关于我”读取 slug 为 `about` 的公开独立页面。工具目录详情中的访问入口可以指向独立工具。Markdown 正文支持本地媒体地址 `/media/{id}`，浏览器渲染时关闭原始 HTML。
+独立前端的公开页面有 `/`、`/articles`、`/articles/{slug}`、`/projects`、`/projects/{slug}`、`/tools`、`/tools/focus`、`/tools/future-letter`、`/catalog/tools/{slug}`、`/albums`、`/albums/{id}` 和 `/about`。“关于我”读取 slug 为 `about` 的公开独立页面。工具目录详情中的访问入口可以指向独立工具。Markdown 正文支持本地媒体地址 `/media/{id}`，浏览器渲染时关闭原始 HTML。
 
 以下业务接口以 `/api/v1` 为前缀，媒体库文件使用独立路径 `/media/{id}`。JSON 响应使用 `{code, info, data}`，分页数据使用 `{items, total}`，相册列表直接返回数组。
 
@@ -171,6 +172,22 @@ npm start
 | 配置 `settings` | `GET /settings` 读取站名、简介、网站时区与每页条数。 | `GET /admin/settings` 查看配置，`PUT /admin/settings/{key}` 按键保存。每页条数支持 1–100，站点时区使用有效时区名称。设置页用 `GET /admin/settings/storage-providers` 读取本次部署已启用的存储方式。 |
 
 读者和站主写请求（含注册、登录、上传）须同源，并带 `X-Blog-Request: 1`。非法输入返回 400，未登录返回 401，来源校验失败返回 403，状态冲突返回 409，限频返回 429。文章改为私密、下线或回收后，公开详情、按文章读取评论和发表评论的接口均返回 404。
+
+### 作品展柜和工具口袋
+
+在写作台的「作品」或「工具」中打开条目，既可直接编辑，也可从条目进入 AI 对话。两种方式共用同一套发布规则。
+
+| 可编辑内容 | 字段 |
+| --- | --- |
+| 两者都有 | 名称、网址标识、发布时间、展示顺序 |
+| 作品 | 摘要、Markdown 正文、封面、技术栈、开发阶段、精选排名、源码与演示地址 |
+| 工具 | 说明、图标、访问入口、公开或私密 |
+
+草稿可预设过去的时间，留空则使用首次发布的时间。已发布、已下线的条目可以补录时间，再次上线保留原值。编辑器使用北京时间，公开页面按站点时区显示。发布时间独立于展示顺序，不支持预约上线。API 使用带时区的 `publicationTime`，省略或传 `null` 保留现值，传空字符串清除草稿预设。响应中的 `publishedAt` 为实际标注时间，`draftPublishedAt` 为草稿预设。
+
+在对话中可以列出、查看、新建、修改、发布、下线、移入回收站和恢复条目。例如“列出我的所有作品。”、“把作品 #6 的发布时间改为「2025-03-06 15:30:00」。”、“把工具 #3 的展示顺序改为「2」。”。请按实际编号替换。每次写入前会展示拟修改的内容，单独回复「确认修改」才会保存，回复「取消」放弃。预览后若有人改动了记录，需按最新版本重新操作。
+
+番茄专注钟和未来的一封信的目录条目也可编辑。首页按公开目录顺序取前两项。设为私密或下线会隐藏入口，独立工具的访问权限保持不变。
 
 ### 文章专栏
 
@@ -507,7 +524,7 @@ article = await api(`/admin/articles/${article.id}/publish`, {
 
 ## 回归验证
 
-在独立 MySQL 测试库依次执行基础七表和第 02 至 33 号迁移。若与开发库位于同一实例，准备测试副本时把建库语句和基础脚本的 `USE` 指向测试库，在同一测试库运行后续迁移，然后将 `SPRING_DATASOURCE_URL` 指向该库。请用未创建过 `about` 的测试库验证「关于我」，已有该页时 `DiscussionHttpIT` 会跳过这条用例以保留原文。设置数据库凭据以及 `BLOG_TEST_INBOX_PYTHON`（Python 3.8–3.11 可执行文件路径）后运行。读者集成测试会打开临时回环 SMTP 端口，将真实邮件投递到本次测试的临时收件目录。
+在独立 MySQL 测试库依次执行基础七表和第 02 至 35 号迁移。若与开发库位于同一实例，准备测试副本时把建库语句和基础脚本的 `USE` 指向测试库，在同一测试库运行后续迁移，然后将 `SPRING_DATASOURCE_URL` 指向该库。请用未创建过 `about` 的测试库验证「关于我」，已有该页时 `DiscussionHttpIT` 会跳过这条用例以保留原文。设置数据库凭据以及 `BLOG_TEST_INBOX_PYTHON`（Python 3.8–3.11 可执行文件路径）后运行。读者集成测试会打开临时回环 SMTP 端口，将真实邮件投递到本次测试的临时收件目录。
 
 `ArticleSeriesHttpIT` 覆盖专栏创建、归属、公开范围、组合检索、自动保存、定时变更和历史还原。`ArticleSeriesManagementHttpIT` 覆盖改名、归属和版本校验、排序分页及删除专栏时的文章保留。`PublicArticleHttpIT` 覆盖站点日期边界、组合筛选和分页。`FutureLetterHttpIT` 通过真实读者会话和 MySQL 检查权限、幂等、撤销和到期拆信。该测试关闭后台投递任务，不验证对外邮件送达。
 

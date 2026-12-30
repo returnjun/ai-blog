@@ -21,13 +21,15 @@ public class StudioAgentService {
     private final StudioFriendLinks friendLinks;
     private final StudioSeries series;
     private final StudioAlbums albums;
+    private final StudioShowcase showcase;
     private final StudioArticleSeo articleSeo;
     private final ArticleManagementService articles;
     private final TransactionTemplate tx;
 
     public StudioAgentService(StudioAiConversationService conversations,StudioAgentWriter writer,
                               ArticleManagementService articles,TransactionTemplate tx, StudioFriendLinks friendLinks,
-                              StudioArticleSeo articleSeo, StudioSeries series, StudioAlbums albums) {
+                              StudioArticleSeo articleSeo, StudioSeries series, StudioAlbums albums, StudioShowcase showcase) {
+        this.showcase=showcase;
         this.albums=albums;
         this.series=series;
         this.friendLinks=friendLinks;
@@ -81,13 +83,17 @@ public class StudioAgentService {
                     StudioAiFileContext files,BiFunction<String,List<Long>,StudioAiModel.Tools> toolsFor,
                     Function<List<Long>,List<StudioAiModel.Image>> readImages) {
         State previous=conversations.previous(work,history);
-        if (albums.confirm(work,previous) || series.confirm(work,previous)) return;
+        if (showcase.handleExplicit(work,previous) || albums.confirm(work,previous) || series.confirm(work,previous)) return;
         String instruction=work.text();
         var referenced=files.select(instruction,work.files(),history,"");
         var direct=work.images().isEmpty() && work.files().isEmpty()
                 ? Intent.explicitRelease(work.text(),previous) : Optional.<Intent>empty();
         Decision decision=direct.isPresent() ? direct.get() :
                 model.identify(work.model(),recent,previous,work.text(),work.images().size(),referenced.size());
+        if (decision instanceof ShowcaseIntent call) {
+            showcase.run(work,call,previous);
+            return;
+        }
         if (decision instanceof AlbumIntent call) {
             albums.run(work,call,previous);
             return;
@@ -148,6 +154,10 @@ public class StudioAgentService {
         boolean clarifyFiles=!selectedFiles.isEmpty() && identified==Action.ASK && !justRead;
         boolean readFiles=justRead || clarifyFiles;
         var action=lookup || adviceOnly || readFiles ? Action.REPLY : identified;
+        if (!action.operations().isEmpty() && ShowcaseIntent.subject(work.text(),previous)) {
+            finish(work,"请说明要操作的作品或工具名称及改动内容。没有改动文章。",null,State.empty());
+            return;
+        }
         if (!action.operations().isEmpty() && StudioArticleReference.albumSubject(request,previous)) {
             finish(work,"请明确本次要处理的相册或照片。没有改动文章。",null,State.empty());
             return;

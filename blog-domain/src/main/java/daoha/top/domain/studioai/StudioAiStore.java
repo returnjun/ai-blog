@@ -57,4 +57,6 @@ public interface StudioAiStore {
     String readArticle(long owner, long articleId, int offset);
     String searchProjects(long owner, String query, int page);
     String readProject(long owner, long projectId, int offset);
+    String searchCatalogTools(long owner, String query, int page);
+    String readCatalogTool(long owner, long toolId, int offset);
 }

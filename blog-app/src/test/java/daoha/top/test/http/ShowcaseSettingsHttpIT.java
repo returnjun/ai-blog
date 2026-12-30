@@ -3,6 +3,8 @@ package daoha.top.test.http;
 import com.fasterxml.jackson.databind.JsonNode;
 import daoha.top.infrastructure.dao.IAdminUserDao;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.web.client.TestRestTemplate;
@@ -11,6 +13,10 @@ import org.springframework.http.HttpMethod;
 import org.springframework.http.HttpStatus;
 import org.springframework.jdbc.core.JdbcTemplate;
 
+import java.time.Instant;
+import java.time.LocalDateTime;
+import java.time.ZoneOffset;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
@@ -36,6 +42,86 @@ class ShowcaseSettingsHttpIT {
 
     private JsonNode change(AdminHttpFixture admin, String path, String action, int version, HttpStatus expected) {
         return call(admin, HttpMethod.POST, path + "/" + action, Map.of("version", version), expected);
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"projects", "tools"})
+    void publicationTimeFollowsTheEntryAcrossEditingAndRepublication(String section) {
+        boolean tool = section.equals("tools");
+        String table = tool ? "tool_catalog" : "project";
+        String path = "/admin/" + section;
+        String slug = "time-" + UUID.randomUUID();
+        String detail = "/" + section + "/" + slug;
+        try (AdminHttpFixture admin = AdminHttpFixture.create(admins, http)) {
+            try {
+                var fields = new HashMap<String, Object>();
+                fields.put("slug", slug);
+                fields.put("name", "发布时间记录");
+                if (tool) {
+                    fields.put("entryUrl", "/tools/formatter");
+                    fields.put("visibility", "PUBLIC");
+                }
+                fields.put("publicationTime", "2020-01-02T00:05:06.123456789+08:00");
+                String preset = "2020-01-01T16:05:06.123456Z";
+                JsonNode draft = call(admin, HttpMethod.POST, path, fields, HttpStatus.OK);
+                long id = draft.path("id").asLong();
+                String edit = path + "/" + id;
+                assertTrue(draft.path("publishedAt").isNull());
+                assertEquals(preset, draft.path("draftPublishedAt").asText());
+                call(null, HttpMethod.GET, detail, null, HttpStatus.NOT_FOUND);
+
+                fields.put("version", 0);
+                fields.remove("publicationTime");
+                JsonNode saved = call(admin, HttpMethod.PUT, edit, fields, HttpStatus.OK);
+                assertEquals(preset, saved.path("draftPublishedAt").asText());
+                JsonNode live = change(admin, edit, "publish", 1, HttpStatus.OK);
+                assertTrue(live.path("draftPublishedAt").isNull());
+                assertEquals(preset, live.path("publishedAt").asText());
+                assertEquals(preset, call(null, HttpMethod.GET, detail, null, HttpStatus.OK).path("publishedAt").asText());
+
+                fields.put("version", 2);
+                for (String invalid : List.of("", "not-a-date", "2020-01-02T00:05:06",
+                        "1000-01-01T00:00:00+08:00", Instant.now().plusSeconds(86400).toString())) {
+                    fields.put("publicationTime", invalid);
+                    call(admin, HttpMethod.PUT, edit, fields, HttpStatus.BAD_REQUEST);
+                }
+                assertEquals(preset, call(admin, HttpMethod.GET, edit, null, HttpStatus.OK).path("publishedAt").asText());
+                String selected = "2019-12-31T23:59:59.654321Z";
+                fields.put("publicationTime", selected);
+                JsonNode changed = call(admin, HttpMethod.PUT, edit, fields, HttpStatus.OK);
+                assertEquals(selected, changed.path("publishedAt").asText());
+                call(admin, HttpMethod.PUT, edit, fields, HttpStatus.CONFLICT);
+                fields.put("version", 3);
+                fields.remove("publicationTime");
+                fields.put("name", "旧客户端仅修改标题");
+                assertEquals(selected, call(admin, HttpMethod.PUT, edit, fields, HttpStatus.OK).path("publishedAt").asText());
+                change(admin, edit, "offline", 4, HttpStatus.OK);
+                call(null, HttpMethod.GET, detail, null, HttpStatus.NOT_FOUND);
+                assertEquals(selected, change(admin, edit, "publish", 5, HttpStatus.OK).path("publishedAt").asText());
+                JsonNode visible = call(null, HttpMethod.GET, detail, null, HttpStatus.OK);
+                assertFalse(visible.has("draftPublishedAt"));
+                assertEquals(selected, visible.path("publishedAt").asText());
+                assertEquals(Instant.parse(selected), jdbc.queryForObject("SELECT published_at FROM " + table
+                        + " WHERE id=? AND owner_id=? AND draft_published_at IS NULL AND version=6",
+                        LocalDateTime.class, id, admin.id()).toInstant(ZoneOffset.UTC));
+
+                fields.remove("version");
+                fields.put("slug", "reset-" + slug);
+                fields.put("publicationTime", preset);
+                long other = call(admin, HttpMethod.POST, path, fields, HttpStatus.OK).path("id").asLong();
+                fields.put("version", 0);
+                fields.put("publicationTime", "");
+                JsonNode cleared = call(admin, HttpMethod.PUT, path + "/" + other, fields, HttpStatus.OK);
+                assertTrue(cleared.path("draftPublishedAt").isNull());
+                Instant start = jdbc.queryForObject("SELECT UTC_TIMESTAMP(6)", LocalDateTime.class).toInstant(ZoneOffset.UTC);
+                Instant now = Instant.parse(change(admin, path + "/" + other, "publish", 1, HttpStatus.OK)
+                        .path("publishedAt").asText());
+                Instant end = jdbc.queryForObject("SELECT UTC_TIMESTAMP(6)", LocalDateTime.class).toInstant(ZoneOffset.UTC);
+                assertFalse(now.isBefore(start) || now.isAfter(end));
+            } finally {
+                jdbc.update("DELETE FROM " + table + " WHERE owner_id=?", admin.id());
+            }
+        }
     }
 
     @Test

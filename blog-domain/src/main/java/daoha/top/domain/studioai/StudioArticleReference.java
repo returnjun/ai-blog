@@ -20,7 +20,7 @@ record StudioArticleReference(Long id,String title) {
             "(?:本站|站内|我的)?(?:文章|博客|博文|草稿)\\s*(?:[《「“][^》」”]{1,200}[》」”]|#\\s*[1-9]\\d{0,17})");
 
     /** 只从操作对象中取编号，不解析引文、示例以及替换后的新内容。 */
-    private static String subject(String text) {
+    static String subject(String text) {
         var quoted=QUOTED.matcher(text);
         var masked=new StringBuilder(text);
         while (quoted.find()) masked.replace(quoted.start(),quoted.end()," ".repeat(quoted.end()-quoted.start()));
@@ -28,8 +28,12 @@ record StudioArticleReference(Long id,String title) {
         return change.find()?text.substring(0,change.start()):text;
     }
 
-    private static String unquoted(String text) {
-        return QUOTED.matcher(subject(text)).replaceAll(" ").strip();
+    static String unquoted(String text) {
+        return maskQuotes(subject(text));
+    }
+
+    static String maskQuotes(String text) {
+        return QUOTED.matcher(text).replaceAll(" ").strip();
     }
 
     static boolean selection(String message,List<Long> choices) {
@@ -82,7 +86,7 @@ record StudioArticleReference(Long id,String title) {
     }
 
     static StudioArticleReference resolve(String modelTarget,String message,StudioAgent.State state,boolean follow) {
-        if (albumSubject(message,state)) return UNKNOWN;
+        if (albumSubject(message,state) || StudioAgent.ShowcaseIntent.subject(message,state)) return UNKNOWN;
         String title=modelTarget.strip().replaceFirst("^《(.+)》$","$1").strip();
         if (follow && !state.choices().isEmpty()) {
             Long id=choice(message,state.choices());

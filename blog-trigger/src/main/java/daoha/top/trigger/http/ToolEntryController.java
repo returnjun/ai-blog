@@ -60,13 +60,14 @@ public class ToolEntryController implements IToolEntryService {
     @Override
     @PostMapping(ADMIN)
     public Response<ToolEntryDTO.Admin> create(@RequestBody ToolEntryDTO.Edit request) {
-        return ok(adminDto(service.create(session.currentId(), toDomain(request))));
+        return ok(adminDto(service.create(session.currentId(), toDomain(request), request.publicationTime())));
     }
 
     @Override
     @PutMapping(ADMIN + "/{id}")
     public Response<ToolEntryDTO.Admin> update(@PathVariable("id") long id, @RequestBody ToolEntryDTO.Edit request) {
-        return ok(adminDto(service.update(session.currentId(), id, request.version(), toDomain(request))));
+        return ok(adminDto(service.update(session.currentId(), id, request.version(), toDomain(request),
+                request.publicationTime())));
     }
 
     @Override
@@ -85,7 +86,7 @@ public class ToolEntryController implements IToolEntryService {
     private ToolEntryDTO.Public publicDto(ShowcaseEntry<ToolEntry> item) {
         ToolEntry details = item.details();
         return new ToolEntryDTO.Public(item.id(), details.name(), details.slug(), details.description(),
-                details.iconMediaId(), details.entryUrl(), details.sortOrder());
+                details.iconMediaId(), details.entryUrl(), details.sortOrder(), item.publishedAt());
     }
 
     private ToolEntryDTO.Admin adminDto(ShowcaseEntry<ToolEntry> item) {
@@ -93,7 +94,7 @@ public class ToolEntryController implements IToolEntryService {
         return new ToolEntryDTO.Admin(item.id(), details.name(), details.slug(), details.description(),
                 details.iconMediaId(), details.entryUrl(), details.visibility(),
                 details.sortOrder(), item.status(), item.version(), item.deletedAt(),
-                item.createdAt(), item.updatedAt());
+                item.createdAt(), item.updatedAt(), item.publishedAt(), item.draftPublishedAt());
     }
 
     private <T> Response<T> ok(T data) {

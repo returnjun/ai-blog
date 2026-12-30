@@ -62,13 +62,14 @@ public class ProjectController implements IProjectService {
     @Override
     @PostMapping(ADMIN)
     public Response<ProjectDTO.Admin> create(@RequestBody ProjectDTO.Edit request) {
-        return ok(adminDto(service.create(session.currentId(), toDomain(request))));
+        return ok(adminDto(service.create(session.currentId(), toDomain(request), request.publicationTime())));
     }
 
     @Override
     @PutMapping(ADMIN + "/{id}")
     public Response<ProjectDTO.Admin> update(@PathVariable("id") long id, @RequestBody ProjectDTO.Edit request) {
-        return ok(adminDto(service.update(session.currentId(), id, request.version(), toDomain(request))));
+        return ok(adminDto(service.update(session.currentId(), id, request.version(), toDomain(request),
+                request.publicationTime())));
     }
 
     @Override
@@ -92,7 +93,7 @@ public class ProjectController implements IProjectService {
                 details.bodyMarkdown(), details.coverMediaId(), details.techStack(),
                 details.repositoryUrl(), details.demoUrl(),
                 details.developmentStage(), details.featuredRank(),
-                details.sortOrder());
+                details.sortOrder(), item.publishedAt());
     }
 
     private ProjectDTO.Admin adminDto(ShowcaseEntry<Project> item) {
@@ -102,7 +103,7 @@ public class ProjectController implements IProjectService {
                 details.repositoryUrl(), details.demoUrl(),
                 details.developmentStage(), details.featuredRank(),
                 details.sortOrder(), item.status(), item.version(), item.deletedAt(),
-                item.createdAt(), item.updatedAt());
+                item.createdAt(), item.updatedAt(), item.publishedAt(), item.draftPublishedAt());
     }
 
     private <T> Response<T> ok(T data) {

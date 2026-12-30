@@ -346,6 +346,8 @@ public class StudioAiService {
             }
             public String searchProjects(String query, int page) { return store.searchProjects(owner, query, page); }
             public String readProject(long projectId, int offset) { return store.readProject(owner, projectId, offset); }
+            public String searchCatalogTools(String query, int page) { return store.searchCatalogTools(owner, query, page); }
+            public String readCatalogTool(long toolId, int offset) { return store.readCatalogTool(owner, toolId, offset); }
             public String searchMemory(String query, int page) { return store.searchMemory(owner, id, query, page); }
             public String readMemory(int offset) {
                 var rows = store.history(owner, id, offset, 2);

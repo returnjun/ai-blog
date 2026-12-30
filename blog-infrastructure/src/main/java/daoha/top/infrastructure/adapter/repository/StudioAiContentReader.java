@@ -19,20 +19,32 @@ final class StudioAiContentReader {
             SELECT a.id, slug, title, summary, body_markdown, article_type AS kind, tags AS labels,
                    status, visibility, deleted_at, version, NULL AS repository_url, NULL AS demo_url,
                    content_date, DATE(DATE_ADD(published_at, INTERVAL 8 HOUR)) AS published_date,
-                   s.id AS series_id, s.name AS series_name
+                   s.id AS series_id, s.name AS series_name,
+                   NULL AS media_id, NULL AS featured_rank, NULL AS sort_order, NULL AS entry_url,
+                   NULL AS published_at, NULL AS draft_published_at
             FROM article a LEFT JOIN article_series s ON s.id = a.series_id AND s.owner_id = a.owner_id
             WHERE a.owner_id = ?
             """, "/articles/");
     static final Source PROJECTS = new Source("""
             SELECT id, slug, name AS title, summary, body_markdown, development_stage AS kind, tech_stack AS labels,
                    status, 'PUBLIC' AS visibility, deleted_at, version, repository_url, demo_url,
-                   NULL AS content_date, NULL AS published_date, NULL AS series_id, NULL AS series_name
+                   NULL AS content_date, NULL AS published_date, NULL AS series_id, NULL AS series_name,
+                   cover_media_id AS media_id, featured_rank, sort_order, NULL AS entry_url, published_at, draft_published_at
             FROM project WHERE owner_id = ?
             """, "/projects/");
+    static final Source TOOLS = new Source("""
+            SELECT id, slug, name AS title, NULL AS summary, description AS body_markdown,
+                   NULL AS kind, NULL AS labels, status, visibility, deleted_at, version,
+                   NULL AS repository_url, NULL AS demo_url, NULL AS content_date, NULL AS published_date,
+                   NULL AS series_id, NULL AS series_name, icon_media_id AS media_id,
+                   NULL AS featured_rank, sort_order, entry_url, published_at, draft_published_at
+            FROM tool_catalog WHERE owner_id = ?
+            """, "/tools/");
 
     private static final String META = """
             id, slug, title, summary, kind, labels, status, visibility, deleted_at IS NOT NULL AS in_trash,
-            version, repository_url, demo_url, content_date, published_date, series_id, series_name
+            version, repository_url, demo_url, content_date, published_date, series_id, series_name,
+            media_id, featured_rank, sort_order, entry_url, published_at, draft_published_at
             """;
     private final JdbcTemplate db;
 
@@ -85,9 +97,11 @@ final class StudioAiContentReader {
         boolean inTrash = rs.getBoolean("in_trash");
         item.put("slug", slug);
         item.put(article ? "title" : "name", rs.getString("title"));
-        item.put("summary", rs.getString("summary"));
-        item.put(article ? "articleType" : "developmentStage", rs.getString("kind"));
-        item.put(article ? "tags" : "techStack", JSON.parseArray(rs.getString("labels"), String.class));
+        if (source != TOOLS) {
+            item.put("summary", rs.getString("summary"));
+            item.put(article ? "articleType" : "developmentStage", rs.getString("kind"));
+            item.put(article ? "tags" : "techStack", JSON.parseArray(rs.getString("labels"), String.class));
+        }
         item.put("version", rs.getInt("version"));
         item.put("status", status);
         if (article) {
@@ -102,11 +116,26 @@ final class StudioAiContentReader {
         }
         item.put("inTrash", inTrash);
         if (!inTrash && status.equals("PUBLISHED") && visibility.equals("PUBLIC"))
-            item.put("publicUrl", source.publicPath() + slug);
+            item.put("publicUrl", source == TOOLS ? rs.getString("entry_url") : source.publicPath() + slug);
         if (!article) {
+            item.put("sortOrder",rs.getInt("sort_order"));
+            item.put(source == TOOLS ? "iconMediaId":"coverMediaId",rs.getObject("media_id",Long.class));
+            item.put("publishedAt",beijingTime(rs,"published_at"));
+            item.put("draftPublishedAt",beijingTime(rs,"draft_published_at"));
+        }
+        if (source == PROJECTS) {
+            item.put("featuredRank",rs.getObject("featured_rank",Integer.class));
             item.put("repositoryUrl", rs.getString("repository_url"));
             item.put("demoUrl", rs.getString("demo_url"));
+        } else if (source == TOOLS) {
+            item.put("entryUrl", rs.getString("entry_url"));
+            item.put("visibility", visibility);
         }
         return item;
+    }
+
+    private static String beijingTime(ResultSet rs,String column) throws SQLException {
+        var time=rs.getObject(column,java.time.LocalDateTime.class);
+        return time==null?null:time.atOffset(java.time.ZoneOffset.UTC).withOffsetSameInstant(java.time.ZoneOffset.ofHours(8)).toString();
     }
 }

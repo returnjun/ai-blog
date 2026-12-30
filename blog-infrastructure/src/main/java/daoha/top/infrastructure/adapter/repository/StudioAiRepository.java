@@ -446,4 +446,10 @@ public class StudioAiRepository implements StudioAiStore {
     @Override public String readProject(long owner, long projectId, int offset) {
         return reader.read(StudioAiContentReader.PROJECTS, owner, projectId, offset);
     }
+    @Override public String searchCatalogTools(long owner, String query, int page) {
+        return reader.search(StudioAiContentReader.TOOLS, owner, query, page);
+    }
+    @Override public String readCatalogTool(long owner, long toolId, int offset) {
+        return reader.read(StudioAiContentReader.TOOLS, owner, toolId, offset);
+    }
 }

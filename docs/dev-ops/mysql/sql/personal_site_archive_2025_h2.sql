@@ -197,9 +197,9 @@ LEFT JOIN article AS existing ON existing.slug = src.slug AND existing.owner_id 
 WHERE existing.id IS NULL;
 SET @added_articles = ROW_COUNT();
 
-INSERT INTO project (owner_id, slug, name, summary, body_markdown, tech_stack, development_stage, sort_order, status)
+INSERT INTO project (owner_id, slug, name, summary, body_markdown, tech_stack, development_stage, sort_order, status, published_at)
 SELECT author.owner_id, src.slug, src.name, src.summary, src.body_markdown, src.tech_stack,
-       src.development_stage, src.sort_order, 'PUBLISHED'
+       src.development_stage, src.sort_order, 'PUBLISHED', UTC_TIMESTAMP(6)
 FROM (
     SELECT 'personal-writing-desk' AS slug,
            '个人写作台' AS name,
@@ -236,8 +236,8 @@ LEFT JOIN project AS existing ON existing.slug = src.slug AND existing.owner_id 
 WHERE existing.id IS NULL;
 SET @added_projects = ROW_COUNT();
 
-INSERT INTO tool_catalog (owner_id, slug, name, description, entry_url, sort_order, visibility, status)
-SELECT author.owner_id, src.slug, src.name, src.description, src.entry_url, src.sort_order, 'PUBLIC', 'PUBLISHED'
+INSERT INTO tool_catalog (owner_id, slug, name, description, entry_url, sort_order, visibility, status, published_at)
+SELECT author.owner_id, src.slug, src.name, src.description, src.entry_url, src.sort_order, 'PUBLIC', 'PUBLISHED', UTC_TIMESTAMP(6)
 FROM (
     SELECT 'markdown-quick-reference' AS slug,
            'Markdown 口袋速查' AS name,

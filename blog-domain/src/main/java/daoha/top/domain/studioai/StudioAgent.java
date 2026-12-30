@@ -29,8 +29,20 @@ public interface StudioAgent {
     record AlbumRef(long id, long version, boolean deletePending, AlbumPublication publication) {
         AlbumRef current() { return id==0 ? null : new AlbumRef(id,version,false,null); }
     }
+    /** 编号仅在同一种目录内有效。待确认变更只在服务端保存，不作为下一次模型调用的参数。 */
+    record ShowcaseRef(boolean project, long id, int version, String operation, Map<String,Object> fields) {
+        public ShowcaseRef { fields=Map.copyOf(fields); }
+        ShowcaseRef current() { return id==0 ? null : new ShowcaseRef(project,id,version,"",Map.of()); }
+    }
     record State(String pending, Long articleId, Integer version, List<Long> choices, List<Long> images,
-                 List<Long> confirmMedia, FriendRef friend, Long seoVersion, SeriesRef series, AlbumRef album) {
+                 List<Long> confirmMedia, FriendRef friend, Long seoVersion, SeriesRef series, AlbumRef album, ShowcaseRef showcase) {
+        public State(String pending, Long articleId, Integer version, List<Long> choices, List<Long> images,
+                     List<Long> confirmMedia, FriendRef friend, Long seoVersion, SeriesRef series, AlbumRef album) {
+            this(pending,articleId,version,choices,images,confirmMedia,friend,seoVersion,series,album,null);
+        }
+        static State forShowcase(ShowcaseRef ref) {
+            return new State("",null,null,List.of(),List.of(),List.of(),null,null,null,null,ref);
+        }
         public State(String pending, Long articleId, Integer version, List<Long> choices, List<Long> images,
                      List<Long> confirmMedia, FriendRef friend, Long seoVersion, SeriesRef series) {
             this(pending,articleId,version,choices,images,confirmMedia,friend,seoVersion,series,null);
@@ -55,7 +67,8 @@ public interface StudioAgent {
         static State empty() { return new State("",null,null,List.of(),List.of(),List.of()); }
         /** 仅为识别意图提供上下文，不代表授权。写入时仍须再次核对编号、归属和版本。 */
         public Long referenceHint(String message) {
-            if (FriendIntent.relevant(message, this) || SeriesIntent.mentions(message)) return null;
+            if (FriendIntent.relevant(message, this) || SeriesIntent.mentions(message)
+                    || ShowcaseIntent.subject(message,this)) return null;
             return StudioArticleReference.resolve("",message,this,!choices.isEmpty()).id();
         }
         static State afterReply(Optional<StudioAiModel.ArticleRead> read) {
@@ -65,7 +78,7 @@ public interface StudioAgent {
             boolean retain=follow || refersToPrevious;
             return new State(request,retain?articleId:null,retain?version:null,follow?choices:List.of(),photos,
                     follow?confirmMedia:List.of(),null,retain?seoVersion:null,series==null?null:series.current(),
-                    album==null?null:album.current());
+                    album==null?null:album.current(),showcase==null?null:showcase.current());
         }
         boolean stale(Long id,int currentVersion) {
             return id.equals(articleId) && !Objects.equals(version,currentVersion);
@@ -81,6 +94,17 @@ public interface StudioAgent {
             obj.put("images",images);
             obj.put("confirmMedia",confirmMedia);
             if (friend!=null) obj.put("friend",Map.of("id",friend.id(),"version",friend.version()));
+            if (showcase!=null && (stored || showcase.id()>0)) {
+                var ref=new LinkedHashMap<String,Object>();
+                ref.put("project",showcase.project());
+                ref.put("id",showcase.id());
+                ref.put("version",showcase.version());
+                if (stored) {
+                    ref.put("operation",showcase.operation());
+                    ref.put("fields",showcase.fields());
+                }
+                obj.put("showcase",ref);
+            }
             if (series!=null) obj.put("series", Map.of("id",series.id(),"version",series.version(),
                     "deletePending",series.deletePending()));
             if (album!=null && (stored || album.id()>0)) {
@@ -104,6 +128,7 @@ public interface StudioAgent {
             var link=obj.getJSONObject("friend");
             var series=obj.getJSONObject("series");
             var album=obj.getJSONObject("album");
+            var entry=obj.getJSONObject("showcase");
             var publish=album==null?null:album.getJSONObject("publication");
             return new State(obj.getString("pending"),obj.getLong("articleId"),obj.getInteger("version"),
                     obj.getJSONArray("choices").toJavaList(Long.class),obj.getJSONArray("images").toJavaList(Long.class),
@@ -114,14 +139,24 @@ public interface StudioAgent {
                     album==null?null:new AlbumRef(album.getLongValue("id"),album.getLongValue("version"),
                             album.getBooleanValue("deletePending"),publish==null?null:new AlbumPublication(
                             publish.getString("title"),publish.getString("description"),
-                            publish.getJSONArray("additions").toJavaList(Long.class))));
+                            publish.getJSONArray("additions").toJavaList(Long.class))),
+                    entry==null?null:new ShowcaseRef(entry.getBooleanValue("project"),entry.getLongValue("id"),
+                            entry.getIntValue("version"),entry.getString("operation"),entry.getJSONObject("fields")));
         }
     }
 
-    sealed interface Decision permits FriendIntent, SeriesIntent, AlbumIntent, Intent {}
+    sealed interface Decision permits FriendIntent, SeriesIntent, AlbumIntent, ShowcaseIntent, Intent {}
+    record ShowcaseIntent(String operation, String target, String evidence, Map<String,Object> fields) implements Decision {
+        public static boolean relevant(boolean project,String text,State state) {
+            return ShowcaseReferences.relevant(project,text,state);
+        }
+        public static boolean subject(String text,State state) {
+            return relevant(true,text,state) || relevant(false,text,state);
+        }
+    }
     record AlbumIntent(String operation, String target, String evidence, Map<String,Object> fields) implements Decision {
         public static boolean relevant(String text, State state) {
-            return state.album()!=null || mentions(text) || mentions(state.pending());
+            return (state.album()!=null || mentions(text) || mentions(state.pending())) && !ShowcaseIntent.subject(text,state);
         }
         public static boolean mentions(String text) {
             return text.contains("相册") || text.contains("相簿") || text.contains("相冊") ||
@@ -130,7 +165,7 @@ public interface StudioAgent {
     }
     record SeriesIntent(String operation, String target, String evidence, Map<String,Object> fields) implements Decision {
         public static boolean relevant(String text, State state) {
-            return state.series()!=null || mentions(text) || mentions(state.pending());
+            return (state.series()!=null || mentions(text) || mentions(state.pending())) && !ShowcaseIntent.subject(text,state);
         }
         /** 目录请求可直接展示查询结果。分析和建议还需要只读生成阶段。 */
         boolean needsAnalysis(String text) {
@@ -144,7 +179,7 @@ public interface StudioAgent {
     }
     record FriendIntent(String operation, String target, String evidence, Map<String,Object> fields) implements Decision {
         public static boolean relevant(String text, State state) {
-            return state.friend()!=null || mentionsLinks(text) || mentionsLinks(state.pending());
+            return (state.friend()!=null || mentionsLinks(text) || mentionsLinks(state.pending())) && !ShowcaseIntent.subject(text,state);
         }
         static boolean mentionsLinks(String text) {
             return text.contains("友链") || text.contains("友情链接") || text.contains("友情連結")

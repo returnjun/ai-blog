@@ -19,6 +19,8 @@
         <result column="sort_order" property="sortOrder"/>
         <result column="version" property="version"/>
         <result column="deleted_at" property="deletedAt"/>
+        <result column="published_at" property="publishedAt"/>
+        <result column="draft_published_at" property="draftPublishedAt"/>
         <result column="created_at" property="createdAt"/>
         <result column="updated_at" property="updatedAt"/>
     </resultMap>
@@ -26,7 +28,7 @@
     <sql id="columns">
         id, owner_id, name, slug, summary, body_markdown, cover_media_id, tech_stack,
         repository_url, demo_url, development_stage, status, featured_rank, sort_order, version,
-        deleted_at, created_at, updated_at
+        deleted_at, created_at, updated_at, published_at, draft_published_at
     </sql>
 
     <!-- 后台列表和总数共用完整条件，关键字按字面值匹配。 -->
@@ -51,16 +53,16 @@
         <if test="tech != null">AND JSON_CONTAINS(tech_stack, JSON_QUOTE(#{tech}))</if>
     </sql>
 
-    <!-- 新作品按草稿创建，状态、版本和时间使用表默认值。 -->
+    <!-- 新作品按草稿创建，预设时间随第一次发布生效。 -->
     <insert id="insertDraft" parameterType="daoha.top.infrastructure.dao.po.ProjectPO" useGeneratedKeys="true" keyProperty="id">
         INSERT INTO project (
             owner_id, name, slug, summary, body_markdown, cover_media_id, tech_stack,
-            repository_url, demo_url, development_stage, featured_rank, sort_order
+            repository_url, demo_url, development_stage, featured_rank, sort_order, draft_published_at
         ) VALUES (
             #{ownerId}, COALESCE(#{name}, ''), #{slug}, #{summary},
             COALESCE(#{bodyMarkdown}, ''), #{coverMediaId}, COALESCE(#{techStack}, '[]'),
             #{repositoryUrl}, #{demoUrl}, COALESCE(#{developmentStage}, 'DEVELOPING'),
-            #{featuredRank}, COALESCE(#{sortOrder}, 0)
+            #{featuredRank}, COALESCE(#{sortOrder}, 0), #{draftPublishedAt,jdbcType=TIMESTAMP}
         )
     </insert>
 
@@ -84,12 +86,14 @@
             body_markdown = #{bodyMarkdown}, cover_media_id = #{coverMediaId},
             tech_stack = #{techStack}, repository_url = #{repositoryUrl}, demo_url = #{demoUrl},
             development_stage = #{developmentStage}, featured_rank = #{featuredRank},
-            sort_order = #{sortOrder}, version = version + 1
+            sort_order = #{sortOrder}, version = version + 1,
+            published_at = #{publishedAt,jdbcType=TIMESTAMP}, draft_published_at = #{draftPublishedAt,jdbcType=TIMESTAMP}
         WHERE <include refid="ownedVersion"/> AND deleted_at IS NULL
     </update>
 
     <update id="publish">
-        UPDATE project SET status = 'PUBLISHED', version = version + 1
+        UPDATE project SET status = 'PUBLISHED', version = version + 1,
+            published_at = COALESCE(published_at, draft_published_at, UTC_TIMESTAMP(6)), draft_published_at = NULL
         WHERE <include refid="ownedVersion"/> AND deleted_at IS NULL AND status IN ('DRAFT', 'OFFLINE')
     </update>
 

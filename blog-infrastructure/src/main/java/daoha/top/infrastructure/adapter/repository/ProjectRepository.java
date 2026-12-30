@@ -53,17 +53,21 @@ public class ProjectRepository implements IProjectRepository {
     }
 
     @Override
-    public long create(long ownerId, Project details) {
+    public long create(long ownerId, Project details, Instant draftPublishedAt) {
         ProjectPO row = toRow(ownerId, details);
+        row.setDraftPublishedAt(databaseTime(draftPublishedAt));
         dao.insertDraft(row);
         return row.getId();
     }
 
     @Override
-    public boolean update(long ownerId, long id, int version, Project details) {
+    public boolean update(long ownerId, long id, int version, Project details,
+                          Instant publishedAt, Instant draftPublishedAt) {
         ProjectPO row = toRow(ownerId, details);
         row.setId(id);
         row.setVersion(version);
+        row.setPublishedAt(databaseTime(publishedAt));
+        row.setDraftPublishedAt(databaseTime(draftPublishedAt));
         return dao.updateContent(row) == 1;
     }
 
@@ -99,7 +103,12 @@ public class ProjectRepository implements IProjectRepository {
                 row.getCoverMediaId(), JSON.parseArray(row.getTechStack(), String.class), row.getRepositoryUrl(), row.getDemoUrl(),
                 row.getDevelopmentStage(), row.getFeaturedRank(), row.getSortOrder());
         return new ShowcaseEntry<>(row.getId(), details, row.getStatus(), row.getVersion(),
-                utc(row.getDeletedAt()), utc(row.getCreatedAt()), utc(row.getUpdatedAt()));
+                utc(row.getDeletedAt()), utc(row.getCreatedAt()), utc(row.getUpdatedAt()),
+                utc(row.getPublishedAt()), utc(row.getDraftPublishedAt()));
+    }
+
+    private static LocalDateTime databaseTime(Instant value) {
+        return value == null ? null : LocalDateTime.ofInstant(value, ZoneOffset.UTC);
     }
 
     private static Instant utc(LocalDateTime value) {

@@ -54,6 +54,12 @@ public class ProjectPO {
     /** 移入回收站的 UTC 时间，可为空。 */
     private LocalDateTime deletedAt;
 
+    /** 已发布或下线的标注时间，UTC。 */
+    private LocalDateTime publishedAt;
+
+    /** 草稿预设时间，首次发布时转入 publishedAt。 */
+    private LocalDateTime draftPublishedAt;
+
     /** 创建时间，UTC。 */
     private LocalDateTime createdAt;
 

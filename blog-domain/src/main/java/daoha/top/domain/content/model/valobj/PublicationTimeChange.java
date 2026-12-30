@@ -1,24 +1,18 @@
 package daoha.top.domain.content.model.valobj;
 
+import daoha.top.domain.publication.model.valobj.PublicationTimestamp;
 import daoha.top.types.exception.SiteException;
-import java.time.DateTimeException;
 import java.time.Instant;
-import java.time.OffsetDateTime;
 import java.time.temporal.ChronoUnit;
 
 /** 省略字段保留原值，空串只用于取消草稿预设。 */
 public record PublicationTimeChange(boolean supplied, Instant value) {
     public static final PublicationTimeChange KEEP = new PublicationTimeChange(false, null);
-    private static final Instant MIN = Instant.parse("1000-01-01T00:00:00Z");
 
     public static PublicationTimeChange parse(String text) {
         if (text == null) return KEEP;
         if (text.isEmpty()) return new PublicationTimeChange(true, null);
-        try {
-            return new PublicationTimeChange(true, OffsetDateTime.parse(text).toInstant());
-        } catch (DateTimeException invalid) {
-            throw SiteException.invalid("请提供带时区的有效发布时间");
-        }
+        return new PublicationTimeChange(true, PublicationTimestamp.parse(text));
     }
 
     public Instant resolve(Instant current, boolean draft) {
@@ -27,9 +21,7 @@ public record PublicationTimeChange(boolean supplied, Instant value) {
             if (!draft) throw SiteException.invalid("已发表文章的发布时间不能为空");
             return null;
         }
-        if (value.isBefore(MIN)) throw SiteException.invalid("发布时间超出可保存的日期范围");
-        if (value.isAfter(Instant.now())) throw SiteException.invalid("请选择「定时发布」来预约未来时间");
-        return value.truncatedTo(ChronoUnit.MICROS);
+        return PublicationTimestamp.pastOrPresent(value, "请选择「定时发布」来预约未来时间");
     }
 
     public Instant scheduledTime() {

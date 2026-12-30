@@ -15,13 +15,15 @@
         <result column="sort_order" property="sortOrder"/>
         <result column="version" property="version"/>
         <result column="deleted_at" property="deletedAt"/>
+        <result column="published_at" property="publishedAt"/>
+        <result column="draft_published_at" property="draftPublishedAt"/>
         <result column="created_at" property="createdAt"/>
         <result column="updated_at" property="updatedAt"/>
     </resultMap>
 
     <sql id="columns">
         id, owner_id, name, slug, description, icon_media_id, entry_url, visibility, status,
-        sort_order, version, deleted_at, created_at, updated_at
+        sort_order, version, deleted_at, created_at, updated_at, published_at, draft_published_at
     </sql>
 
     <!-- 后台列表和总数共用完整条件，关键字按字面值匹配。 -->
@@ -39,14 +41,14 @@
     <sql id="ownedVersion">owner_id = #{ownerId} AND id = #{id} AND version = #{version}</sql>
     <sql id="publicCondition">status = 'PUBLISHED' AND visibility = 'PUBLIC' AND deleted_at IS NULL</sql>
 
-    <!-- 新工具按草稿创建，状态、版本和时间使用表默认值。 -->
+    <!-- 新工具按草稿创建，预设时间随第一次发布生效。 -->
     <insert id="insertDraft" parameterType="daoha.top.infrastructure.dao.po.ToolCatalogPO" useGeneratedKeys="true" keyProperty="id">
         INSERT INTO tool_catalog (
-            owner_id, name, slug, description, icon_media_id, entry_url, visibility, sort_order
+            owner_id, name, slug, description, icon_media_id, entry_url, visibility, sort_order, draft_published_at
         ) VALUES (
             #{ownerId}, COALESCE(#{name}, ''), #{slug}, COALESCE(#{description}, ''),
             #{iconMediaId}, #{entryUrl}, COALESCE(#{visibility}, 'PRIVATE'),
-            COALESCE(#{sortOrder}, 0)
+            COALESCE(#{sortOrder}, 0), #{draftPublishedAt,jdbcType=TIMESTAMP}
         )
     </insert>
 
@@ -68,12 +70,14 @@
         UPDATE tool_catalog SET
             name = #{name}, slug = #{slug}, description = #{description},
             icon_media_id = #{iconMediaId}, entry_url = #{entryUrl}, visibility = #{visibility},
-            sort_order = #{sortOrder}, version = version + 1
+            sort_order = #{sortOrder}, version = version + 1,
+            published_at = #{publishedAt,jdbcType=TIMESTAMP}, draft_published_at = #{draftPublishedAt,jdbcType=TIMESTAMP}
         WHERE <include refid="ownedVersion"/> AND deleted_at IS NULL
     </update>
 
     <update id="publish">
-        UPDATE tool_catalog SET status = 'PUBLISHED', version = version + 1
+        UPDATE tool_catalog SET status = 'PUBLISHED', version = version + 1,
+            published_at = COALESCE(published_at, draft_published_at, UTC_TIMESTAMP(6)), draft_published_at = NULL
         WHERE <include refid="ownedVersion"/> AND deleted_at IS NULL AND status IN ('DRAFT', 'OFFLINE')
     </update>
 
