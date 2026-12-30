@@ -62,7 +62,7 @@ public class StudioEditController implements IStudioEditService {
         if (snapshot==null) return null;
         var c=snapshot.content();
         return new Copy(c.slug(),c.title(),c.summary(),c.bodyMarkdown(),c.articleType(),c.tags(),
-                c.visibility(),c.contentDate(),snapshot.publishedAt(),c.coverMediaId(),c.featuredRank());
+                c.visibility(),c.contentDate(),snapshot.publishedAt(),c.coverMediaId(),c.featuredRank(),c.seriesId());
     }
     private <T> Response<T> ok(T data) { return new Response<>("0000","成功",data); }
     @ExceptionHandler(StudioAiModel.Unavailable.class)

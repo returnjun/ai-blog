@@ -16,6 +16,9 @@ public class ArticlePO {
     private String slug;
     /** TECH、LIFE、DIARY 或 PAGE。 */
     private String articleType;
+    private Long seriesId;
+    /** 名称只从专栏表读取，写入时仅提交编号。 */
+    private String seriesName;
     /** 仅首次写入草稿时使用，后续文章编辑不会覆盖站主的评论设置。 */
     private boolean initialCommentsOpen = true;
     /** 文章标题，发布时必填。 */

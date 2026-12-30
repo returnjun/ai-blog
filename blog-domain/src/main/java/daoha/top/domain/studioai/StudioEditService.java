@@ -5,6 +5,7 @@ import daoha.top.domain.content.adapter.repository.IArticleHistory.Snapshot;
 import daoha.top.domain.content.model.entity.ManagedArticle;
 import daoha.top.domain.content.model.valobj.ArticleContent;
 import daoha.top.domain.content.service.ArticleManagementService;
+import daoha.top.domain.content.service.ArticleSeriesService;
 import daoha.top.domain.media.adapter.repository.IMediaAssetRepository;
 import daoha.top.domain.media.service.MediaReferenceService;
 import daoha.top.domain.studioai.StudioEditStore.*;
@@ -20,10 +21,12 @@ public class StudioEditService {
     private final StudioEditStore reviews;
     private final ArticleManagementService articles;
     private final IArticleHistory history;
+    private final ArticleSeriesService series;
     private final IMediaAssetRepository assets;
 
     public StudioEditService(StudioEditStore reviews, ArticleManagementService articles, IArticleHistory history,
-            IMediaAssetRepository assets) {
+            IMediaAssetRepository assets, ArticleSeriesService series) {
+        this.series=series;
         this.reviews=reviews; this.articles=articles; this.history=history; this.assets=assets;
     }
 
@@ -59,7 +62,7 @@ public class StudioEditService {
         if ("insert_image".equals(change.operation())) requireImage(owner,change.imageId());
         Snapshot before=old==null?null:Snapshot.of(old);
         Snapshot restore="restore_article".equals(change.operation())?
-                history.read(owner,old.id(),change.restoreVersion()):null;
+                restorable(owner,history.read(owner,old.id(),change.restoreVersion())):null;
         Snapshot after=change.propose(before,restore,preserveVisibility);
         requireChange(before,after);
         return new Plan(old,after);
@@ -82,11 +85,17 @@ public class StudioEditService {
         return preview(owner,review,original(owner,t.articleId(),t.version()),false);
     }
 
+    private Snapshot restorable(long owner,Snapshot snapshot) {
+        return new Snapshot(series.restorable(owner,snapshot.content()),snapshot.publishedAt());
+    }
+
     private Preview preview(long owner,Review review,ManagedArticle old,boolean lock) {
-        var content=review.proposed().content();
+        var proposed="restore_article".equals(review.ticket().operation())
+                ? restorable(owner,review.proposed()) : review.proposed();
+        var content=proposed.content();
         boolean visible=old!=null && old.published() && content.publicWhenPublished();
         var files=privateMedia(owner,content,lock);
-        return new Preview(review.ticket(),old==null?null:Snapshot.of(old),review.proposed(),
+        return new Preview(review.ticket(),old==null?null:Snapshot.of(old),proposed,
                 old==null?"DRAFT":old.status(),visible?files:List.of());
     }
 
@@ -119,7 +128,7 @@ public class StudioEditService {
         if (!expected.equals(publicMedia==null?List.of():publicMedia))
             throw SiteException.conflict("待公开的文件已变化或未确认，请重新预览并确认");
         ManagedArticle result=old==null?articles.create(owner,review.proposed().content())
-                :articles.applyReview(owner,t.articleId(),t.version(),review.proposed(),expected);
+                :articles.applyReview(owner,t.articleId(),t.version(),preview.after(),expected);
         reviews.finish(owner,id,result.id(),result.version());
         return reviews.get(owner,id,true).ticket();
     }

@@ -45,7 +45,8 @@ public class ArticleScheduleService {
         publication.forWrite(owner, content, true, approved, Disclosure.PLAN).check();
         long articleId = old == null ? articles.createDraft(owner, content, null) : old.id();
         int expected = old == null ? 0 : old.version();
-        if (!articles.schedule(owner, articleId, expected, content, at, approved))
+        var previousSeries = old == null ? content.seriesId() : old.content().seriesId();
+        if (!articles.schedule(owner, articleId, expected, previousSeries, content, at, approved))
             throw SiteException.conflict("文章版本已变化或预约时间已过，请重新核对");
         if (old == null) activity.record(owner, "ARTICLE_CREATE", articleId);
         else {

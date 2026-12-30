@@ -7,6 +7,7 @@ import daoha.top.domain.studioai.StudioAgent.*;
 import daoha.top.domain.studioai.StudioAiStore.Work;
 import daoha.top.types.exception.SiteException;
 import java.util.*;
+import java.util.function.BiFunction;
 import java.util.function.Function;
 import java.util.stream.Collectors;
 import org.springframework.stereotype.Service;
@@ -18,13 +19,17 @@ public class StudioAgentService {
     private final StudioAiConversationService conversations;
     private final StudioAgentWriter writer;
     private final StudioFriendLinks friendLinks;
+    private final StudioSeries series;
+    private final StudioAlbums albums;
     private final StudioArticleSeo articleSeo;
     private final ArticleManagementService articles;
     private final TransactionTemplate tx;
 
     public StudioAgentService(StudioAiConversationService conversations,StudioAgentWriter writer,
                               ArticleManagementService articles,TransactionTemplate tx, StudioFriendLinks friendLinks,
-                              StudioArticleSeo articleSeo) {
+                              StudioArticleSeo articleSeo, StudioSeries series, StudioAlbums albums) {
+        this.albums=albums;
+        this.series=series;
         this.friendLinks=friendLinks;
         this.articleSeo=articleSeo;
         this.conversations=conversations; this.writer=writer; this.articles=articles; this.tx=tx;
@@ -73,10 +78,47 @@ public class StudioAgentService {
     }
 
     public void run(StudioAgent model,Work work,List<StudioAiStore.Message> history,List<StudioAiModel.ChatLine> recent,
-                    String instruction,Function<String,StudioAiModel.Tools> toolsFor,
+                    StudioAiFileContext files,BiFunction<String,List<Long>,StudioAiModel.Tools> toolsFor,
                     Function<List<Long>,List<StudioAiModel.Image>> readImages) {
         State previous=conversations.previous(work,history);
-        var decision=model.identify(work.model(),recent,previous,work.text(),work.images().size(),work.files().size());
+        if (albums.confirm(work,previous) || series.confirm(work,previous)) return;
+        String instruction=work.text();
+        var referenced=files.select(instruction,work.files(),history,"");
+        var direct=work.images().isEmpty() && work.files().isEmpty()
+                ? Intent.explicitRelease(work.text(),previous) : Optional.<Intent>empty();
+        Decision decision=direct.isPresent() ? direct.get() :
+                model.identify(work.model(),recent,previous,work.text(),work.images().size(),referenced.size());
+        if (decision instanceof AlbumIntent call) {
+            albums.run(work,call,previous);
+            return;
+        }
+        if (decision instanceof SeriesIntent call) {
+            if (!call.needsAnalysis(work.text())) {
+                series.run(work,call,previous);
+                return;
+            }
+            // 只读工具查到目录后按站主问题分析，模型不能再获得写工具。模型调用期间不持有数据库锁。
+            var tools=toolsFor.apply(null,referenced);
+            String data;
+            State state=State.empty();
+            try {
+                if ("read_series".equals(call.operation())) {
+                    var source=series.reference(work,call,previous);
+                    data=source.text();
+                    state=source.state();
+                } else {
+                    data=tools.listArticleSeries("",1);
+                }
+            } catch (SiteException ex) {
+                finish(work,ex.getMessage()+"。请核对要查看的专栏。",null,State.empty());
+                return;
+            }
+            var answer=model.respondToIntent(work.model(),recent,instruction,readImages.apply(work.images()),tools,Action.REPLY,data,List.of("专栏"));
+            if (answer.operation()!=null && !"ask_user".equals(answer.operation())) throw new StudioAiModel.Unavailable("本次仅允许查看专栏");
+            String intro=state.series()==null?"":data+"\n\n**助手分析**\n\n";
+            finish(work,intro+answer.text(),null,state);
+            return;
+        }
         if (decision instanceof FriendIntent link) {
             friendLinks.run(work,link,previous);
             return;
@@ -84,14 +126,32 @@ public class StudioAgentService {
         Intent intent=(Intent)decision;
         boolean follow=!previous.pending().isBlank() && (intent.continuation() ||
                 StudioArticleReference.selection(work.text(),previous.choices()));
+        boolean wantsFiles=intent.resources().contains("附件");
+        var selectedFiles=referenced.isEmpty() && (follow || wantsFiles)
+                ? files.select(instruction,work.files(),history,follow?previous.pending():"",wantsFiles) : referenced;
         String request=(follow?previous.pending()+"\n":"")+work.text();
         if (request.length()>24000) {
             finish(work,"补充内容较长，请把最新要求合并成一条消息再发。",null,State.empty());
             return;
         }
         var photos=work.images().isEmpty() && follow ? previous.images() : work.images();
-        var ref=StudioArticleReference.resolve(intent.target(),work.text(),previous,follow);
-        var action=intent.forTarget(work.text(),ref.id(),previous.articleId());
+        String articleRequest=intent.seriesTarget().isBlank()?work.text():
+                work.text().replaceAll("(?:专栏|專欄|系列)\\s*(?:编号|ID)?\\s*#[0-9]+","专栏");
+        var ref=StudioArticleReference.resolve(intent.target(),articleRequest,previous,follow);
+        var identified=intent.forTarget(work.text(),ref.id(),previous.articleId());
+        boolean lookup=!follow && (identified==Action.REPLY || identified==Action.ASK)
+                && StudioArticleReference.explicitLookup(work.text());
+        boolean adviceOnly=StudioArticleReference.adviceOnly(work.text());
+        // 识别器只知道有附件。缺少的细节可能就在文件中，交给只读生成先核对。
+        // 要求再读资料不是对历史写入的确认。
+        boolean justRead=!selectedFiles.isEmpty() && StudioAiFileContext.readOnlyRequest(instruction);
+        boolean clarifyFiles=!selectedFiles.isEmpty() && identified==Action.ASK && !justRead;
+        boolean readFiles=justRead || clarifyFiles;
+        var action=lookup || adviceOnly || readFiles ? Action.REPLY : identified;
+        if (!action.operations().isEmpty() && StudioArticleReference.albumSubject(request,previous)) {
+            finish(work,"请明确本次要处理的相册或照片。没有改动文章。",null,State.empty());
+            return;
+        }
         if ((action==Action.EDIT || action==Action.VISIBILITY || action==Action.RESTORE)
                 && StudioArticleSeo.mentionsSeo(request)) {
             finish(work,"SEO 设置和原稿分别管理。请说明要修改的 SEO 项目，原稿和发布状态均未改变。",null,State.empty());
@@ -133,20 +193,30 @@ public class StudioAgentService {
         }
         List<Long> selected=intent.useImages()?photos:List.of();
         Result result;
-        var literal=intent.literalEdit(request);
-        if (article!=null && literal.isPresent() && query==null && photos.isEmpty() && work.files().isEmpty()) {
+        var literal=direct.isPresent()
+                ? Optional.of(new Result("","publish_existing",Map.of())) : intent.literalEdit(request);
+        if (article!=null && literal.isPresent() && query==null && photos.isEmpty() && selectedFiles.isEmpty()) {
             result=literal.get();
         } else {
-            var tools=toolsFor.apply(query);
+            var tools=toolsFor.apply(query,selectedFiles);
             String original=article==null?"":tools.readArticle(article.id(),0);
             if (seo!=null) original+="\n该稿件的独立 SEO 设置及检查结果如下。\n"+seo.json();
-            String prompt=(follow?"继续完成此前要求："+previous.pending()+"\n站主补充：":"")+instruction;
+            String prompt=(follow && !readFiles?"继续完成此前要求："+previous.pending()+"\n站主补充：":"")+instruction;
+            if (readFiles) prompt+="\n请依据附件回答本轮问题。仅在读过资料仍缺必要信息时追问。本轮没有执行写入或发布。";
             if (!photos.isEmpty()) prompt+="\n这次图片对应的媒体编号，顺序不变："+photos;
             if (query!=null) prompt+="\n本轮公开联网检索词："+query;
-            result=model.respondToIntent(work.model(),recent,prompt,readImages.apply(photos),tools,action,original);
+            var resources=new LinkedHashSet<>(intent.resources());
+            if (adviceOnly) prompt+="\n只给出具体建议。参考对话中已经确定的对象，不要求站主先给出建议。";
+            if (lookup) {
+                resources.add("文章");
+                prompt+="\n工作台要求：请先检索或读取站主所指文章，核对结果后回答。如有多篇同名文章，再请站主选择。";
+            }
+            result=model.respondToIntent(work.model(),recent,prompt,readImages.apply(photos),tools,action,original,List.copyOf(resources));
             if (action==Action.REPLY && result.operation()==null) {
                 // 检索只改变当前会话的指代。没有唯一实读原稿时，不能悄悄沿用上次写入的文章。
-                finish(work,result.text(),null,State.afterReply(tools.singleArticleRead()));
+                var next=clarifyFiles ? previous.asking(request,follow,ref.id()!=null && ref.id().equals(previous.articleId()),photos)
+                        : State.afterReply(tools.singleArticleRead());
+                finish(work,result.text(),null,next);
                 return;
             }
         }
@@ -186,7 +256,8 @@ public class StudioAgentService {
             allowed.addAll(previous.confirmMedia());
         try {
             tx.executeWithoutResult(status->{
-                var saved=writer.apply(work.owner(),result.operation(),fields,selected,allowed);
+                var destination=series.destination(work,intent,request,previous);
+                var saved=writer.apply(work.owner(),result.operation(),fields,selected,allowed,destination);
                 boolean visible=saved.published() && saved.content().publicWhenPublished();
                 String verb=switch(action) {
                     case DRAFT -> "已保存私密草稿";
@@ -197,7 +268,13 @@ public class StudioAgentService {
                     default -> "已更新";
                 };
                 String text=verb+"《"+safeTitle(saved.content().title())+"》。[查看原稿](/admin/articles/"+saved.id()+")";
-                finish(work,text,visible?saved.content().slug():null,context("",saved,List.of(),List.of(),List.of()));
+                State state=context("",saved,List.of(),List.of(),List.of());
+                if (saved.content().seriesId()!=null) {
+                    long id=saved.content().seriesId();
+                    state=state.withSeries(series.refreshed(work.owner(),id));
+                    text+=" 所属专栏「"+safeTitle(saved.seriesName())+"」。"+StudioSeries.link(id);
+                }
+                finish(work,text,visible?saved.content().slug():null,state);
             });
         } catch (StudioAgentWriter.MediaQuestion question) {
             finish(work,question.getMessage(),null,context(request,article,List.of(),photos,question.ids()));

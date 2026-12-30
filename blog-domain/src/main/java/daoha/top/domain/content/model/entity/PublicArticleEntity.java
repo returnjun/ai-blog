@@ -21,7 +21,7 @@ public record PublicArticleEntity(
         LocalDate contentDate,
         Instant publishedAt,
         Instant updatedAt,
-        ArticleSeo seo) {
+        ArticleSeo seo, Long seriesId, String seriesName) {
 
     public PublicArticleEntity {
         tags = List.copyOf(tags);

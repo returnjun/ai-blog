@@ -112,14 +112,14 @@ public record ArticleEdit(String operation, Map<String,Object> fields) {
             String scope=preserveVisibility?previous.content().visibility():c.visibility();
             return new Snapshot(new ArticleContent(previous.content().slug(),c.articleType(),c.title(),c.summary(),
                     c.bodyMarkdown(),c.coverMediaId(),c.tags(),scope,c.contentDate(),
-                    c.featuredRank()).validated(false),restore.publishedAt()==null?previous.publishedAt():restore.publishedAt());
+                    c.featuredRank(),c.seriesId()).validated(false),restore.publishedAt()==null?previous.publishedAt():restore.publishedAt());
         }
         var c=creating()?new ArticleContent(null,"TECH","",null,"",null,List.of(),"PRIVATE",null,null):previous.content();
         String date=text("contentDate",null);
         var result=new ArticleContent(c.slug(),text("articleType",c.articleType()),text("title",c.title()),
                 text("summary",c.summary()),body(c.bodyMarkdown()),c.coverMediaId(),
                 tags(c.tags()),text("visibility",c.visibility()),date==null?c.contentDate():date.isBlank()?null:day(date),
-                c.featuredRank()).validated(creating());
+                c.featuredRank(),c.seriesId()).validated(creating());
         if (result.title().isBlank() && (creating() || !c.title().isBlank())) throw SiteException.invalid("标题不能为空");
         if (result.bodyMarkdown().isBlank() && (creating() || !c.bodyMarkdown().isBlank())) throw SiteException.invalid("请保留文章正文");
         if (result.bodyMarkdown().length()>500_000) throw SiteException.invalid("稿件过长，请在编辑器中保存");

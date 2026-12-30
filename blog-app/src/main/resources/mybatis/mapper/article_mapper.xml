@@ -6,6 +6,8 @@
         <result column="owner_id" property="ownerId"/>
         <result column="slug" property="slug"/>
         <result column="article_type" property="articleType"/>
+        <result column="series_id" property="seriesId"/>
+        <result column="series_name" property="seriesName"/>
         <result column="title" property="title"/>
         <result column="summary" property="summary"/>
         <result column="body_markdown" property="bodyMarkdown"/>
@@ -32,18 +34,78 @@
         <result column="seo_updated_at" property="seoUpdatedAt"/>
     </resultMap>
 
+    <insert id="insertSeries" useGeneratedKeys="true" keyProperty="id">
+        INSERT INTO article_series (owner_id, name) VALUES (#{ownerId}, #{name})
+    </insert>
+
+    <select id="ownedSeries" resultType="daoha.top.infrastructure.dao.po.ArticleSeriesPO">
+        SELECT id, name FROM article_series WHERE owner_id = #{ownerId} ORDER BY id DESC
+    </select>
+
+    <select id="ownsSeries" resultType="boolean">
+        SELECT EXISTS (SELECT 1 FROM article_series WHERE owner_id = #{ownerId} AND id = #{id})
+    </select>
+
+    <select id="findSeries" resultType="daoha.top.infrastructure.dao.po.ArticleSeriesPO">
+        SELECT id, name, series_version AS version FROM article_series
+        WHERE owner_id = #{ownerId} AND id = #{id}
+        <if test="lock">FOR UPDATE</if>
+    </select>
+
+    <sql id="positionSource">
+        LEFT JOIN article_series_position pos ON pos.article_id = article.id
+    </sql>
+    <sql id="seriesOrder">
+        pos.sort_index IS NULL, pos.sort_index,
+    </sql>
+
+    <!-- 管理端含未发布和回收站文章，排序与访客专栏使用相同规则。 -->
+    <select id="seriesArticles" resultMap="ArticleMap">
+        SELECT article.id, title, article_type, status, visibility, deleted_at, scheduled_at
+        FROM article <include refid="positionSource"/>
+        WHERE owner_id = #{ownerId} AND series_id = #{id}
+        ORDER BY <include refid="seriesOrder"/> published_at DESC, article.id DESC
+    </select>
+
+    <update id="updateSeries">
+        UPDATE article_series SET series_version = series_version + 1
+        <if test="name != null">, name = #{name}</if>
+        WHERE owner_id = #{ownerId} AND id = #{id}
+    </update>
+
+    <!-- 专栏行已锁定，领域层已核对完整成员。一次批量提交位置，不改文章内容。 -->
+    <insert id="setSeriesPositions">
+        INSERT INTO article_series_position (article_id, sort_index) VALUES
+        <foreach collection="ids" item="articleId" index="position" separator=",">
+            (#{articleId}, #{position})
+        </foreach>
+        ON DUPLICATE KEY UPDATE sort_index = VALUES(sort_index)
+    </insert>
+
+    <update id="detachSeries">
+        UPDATE article SET series_id = NULL, version = version + 1
+        WHERE owner_id = #{ownerId} AND series_id = #{id}
+    </update>
+
+    <delete id="deleteSeries">
+        DELETE FROM article_series WHERE owner_id = #{ownerId} AND id = #{id}
+    </delete>
+
+    <sql id="articleSource">
+        FROM article LEFT JOIN article_series s ON s.id = article.series_id
+    </sql>
     <sql id="columns">
-        id, owner_id, slug, article_type, title, summary, body_markdown,
+        article.id, article.owner_id, slug, article_type, series_id, s.name AS series_name, title, summary, body_markdown,
         cover_media_id, tags, visibility, status, content_date, published_at,
-        featured_rank, version, deleted_at, created_at, updated_at
+        featured_rank, version, deleted_at, article.created_at, updated_at
     </sql>
 
     <!-- 忽略调用方传入的生命周期字段，首次写入一定是未发布草稿。 -->
     <insert id="insertDraft" parameterType="daoha.top.infrastructure.dao.po.ArticlePO"
             useGeneratedKeys="true" keyProperty="id">
-        INSERT INTO article (owner_id, slug, article_type, title, summary, body_markdown,
+        INSERT INTO article (owner_id, slug, article_type, series_id, title, summary, body_markdown,
                              cover_media_id, tags, visibility, content_date, draft_published_at, featured_rank, comments_open)
-        VALUES (#{ownerId}, #{slug}, #{articleType}, COALESCE(#{title}, ''), #{summary},
+        VALUES (#{ownerId}, #{slug}, #{articleType}, #{seriesId}, COALESCE(#{title}, ''), #{summary},
                 COALESCE(#{bodyMarkdown}, ''), #{coverMediaId}, COALESCE(#{tags}, JSON_ARRAY()),
                 COALESCE(#{visibility}, 'PRIVATE'), #{contentDate}, #{draftPublishedAt,jdbcType=TIMESTAMP}, #{featuredRank}, #{initialCommentsOpen})
     </insert>
@@ -53,15 +115,17 @@
     </sql>
 
     <select id="findOwnedById" resultMap="ArticleMap">
-        SELECT <include refid="ownedColumns"/> FROM article WHERE owner_id = #{ownerId} AND id = #{id}
+        SELECT <include refid="ownedColumns"/> <include refid="articleSource"/>
+        WHERE article.owner_id = #{ownerId} AND article.id = #{id}
     </select>
 
     <select id="findOwnedBySlug" resultMap="ArticleMap">
-        SELECT <include refid="ownedColumns"/> FROM article WHERE owner_id = #{ownerId} AND slug = #{slug}
+        SELECT <include refid="ownedColumns"/> <include refid="articleSource"/>
+        WHERE article.owner_id = #{ownerId} AND slug = #{slug}
     </select>
 
     <sql id="ownedFilter">
-        owner_id = #{ownerId}
+        article.owner_id = #{ownerId}
         <choose>
             <when test="filter.inTrash">AND deleted_at IS NOT NULL</when>
             <otherwise>AND deleted_at IS NULL</otherwise>
@@ -75,8 +139,8 @@
     </sql>
 
     <select id="listOwned" resultMap="ArticleMap">
-        SELECT <include refid="ownedColumns"/> FROM article WHERE <include refid="ownedFilter"/>
-        ORDER BY updated_at DESC, id DESC LIMIT #{limit} OFFSET #{offset}
+        SELECT <include refid="ownedColumns"/> <include refid="articleSource"/> WHERE <include refid="ownedFilter"/>
+        ORDER BY updated_at DESC, article.id DESC LIMIT #{limit} OFFSET #{offset}
     </select>
 
     <select id="countOwned" resultType="long">
@@ -88,17 +152,26 @@
         status = 'PUBLISHED' AND visibility = 'PUBLIC' AND deleted_at IS NULL
     </sql>
 
+    <!-- 空专栏、私密文章及未发布的内容均不进入访客目录。 -->
+    <select id="publishedSeries" resultType="daoha.top.infrastructure.dao.po.ArticleSeriesPO">
+        SELECT s.id, s.name, COUNT(*) AS articleCount
+        FROM article_series s JOIN article ON article.series_id = s.id
+        WHERE <include refid="publicVisibility"/> AND article_type != 'PAGE'
+        GROUP BY s.id, s.name
+        ORDER BY MAX(published_at) DESC, s.id DESC
+    </select>
+
     <!-- 同一查询读取当前展示设置。设置表每篇至多一行，不会改变列表分页或排序。 -->
     <sql id="seoColumns">
         seo_title, seo_description, cover_alt, no_index, seo_version, seo_updated_at
     </sql>
     <sql id="publicSource">
-        FROM article LEFT JOIN article_seo ON article_seo.article_id = article.id
+        <include refid="articleSource"/> LEFT JOIN article_seo ON article_seo.article_id = article.id
     </sql>
 
     <select id="findPublicById" resultMap="ArticleMap">
         SELECT <include refid="columns"/>, <include refid="seoColumns"/> <include refid="publicSource"/>
-        WHERE <include refid="publicVisibility"/> AND id = #{id}
+        WHERE <include refid="publicVisibility"/> AND article.id = #{id}
     </select>
 
     <select id="findPublicBySlug" resultMap="ArticleMap">
@@ -112,6 +185,7 @@
             <when test="filter != null and filter.articleType != null">AND article_type = #{filter.articleType}</when>
             <otherwise>AND article_type != 'PAGE'</otherwise>
         </choose>
+        <if test="filter != null and filter.seriesId != null">AND series_id = #{filter.seriesId}</if>
         <if test="filter != null and filter.tag != null">
             AND JSON_CONTAINS(tags, JSON_QUOTE(#{filter.tag}))
         </if>
@@ -124,8 +198,12 @@
     </sql>
 
     <sql id="publicPage">
-        <include refid="publicSource"/> WHERE <include refid="publicFilter"/>
-        ORDER BY published_at DESC, id DESC LIMIT #{limit} OFFSET #{offset}
+        <include refid="publicSource"/>
+        <if test="filter != null and filter.seriesId != null"><include refid="positionSource"/></if>
+        WHERE <include refid="publicFilter"/>
+        ORDER BY
+        <if test="filter != null and filter.seriesId != null"><include refid="seriesOrder"/></if>
+        published_at DESC, article.id DESC LIMIT #{limit} OFFSET #{offset}
     </sql>
 
     <select id="listPublic" resultMap="ArticleMap">
@@ -134,7 +212,8 @@
 
     <!-- 即使按正文关键词检索，也只向列表调用者传输这些列。 -->
     <select id="listPublicSummaries" resultMap="ArticleMap">
-        SELECT id, slug, article_type, title, summary, cover_media_id, tags, content_date, published_at, updated_at,
+        SELECT article.id, slug, article_type, series_id, s.name AS series_name, title, summary,
+               cover_media_id, tags, content_date, published_at, updated_at,
                <include refid="seoColumns"/>
         <include refid="publicPage"/>
     </select>
@@ -146,12 +225,12 @@
     <select id="listPublicFeatured" resultMap="ArticleMap">
         SELECT <include refid="columns"/>, <include refid="seoColumns"/> <include refid="publicSource"/>
         WHERE <include refid="publicVisibility"/> AND article_type != 'PAGE' AND featured_rank IS NOT NULL
-        ORDER BY featured_rank, published_at DESC, id DESC LIMIT #{limit}
+        ORDER BY featured_rank, published_at DESC, article.id DESC LIMIT #{limit}
     </select>
 
     <!-- 可空编辑字段按传入值完整替换，允许清空摘要、封面、日期和精选排名。 -->
     <sql id="contentFields">
-        slug = #{slug}, article_type = #{articleType}, title = #{title},
+        slug = #{slug}, article_type = #{articleType}, series_id = #{seriesId}, title = #{title},
         summary = #{summary}, body_markdown = #{bodyMarkdown}, cover_media_id = #{coverMediaId},
         tags = #{tags}, visibility = #{visibility}, content_date = #{contentDate}, featured_rank = #{featuredRank}
     </sql>

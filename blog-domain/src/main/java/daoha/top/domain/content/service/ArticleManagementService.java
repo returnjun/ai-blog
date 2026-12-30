@@ -93,7 +93,7 @@ public class ArticleManagementService {
         boolean changedTime = !Objects.equals(previous, selected);
         var content = input.validatedReplacementOf(old.content());
         publication.forWrite(owner, content, old.published(), publicMedia).check();
-        requireChange(articles.save(owner, id, version, content, autosave,
+        requireChange(articles.save(owner, id, version, old.content().seriesId(), content, autosave,
                 draft ? null : selected, draft ? selected : null));
         if (!autosave) history.archive(old);
         // 自动保存沿用版本控制，只有规范化后的内容发生变化才计入创作记录。

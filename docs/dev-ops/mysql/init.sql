@@ -32,3 +32,5 @@ SOURCE /opt/personal-site/sql/28_article_seo.sql;
 SOURCE /opt/personal-site/sql/29_daily_analytics.sql;
 SOURCE /opt/personal-site/sql/30_reconcile_view_totals.sql;
 SOURCE /opt/personal-site/sql/31_admin_password_recovery.sql;
+SOURCE /opt/personal-site/sql/32_article_series.sql;
+SOURCE /opt/personal-site/sql/33_series_management.sql;

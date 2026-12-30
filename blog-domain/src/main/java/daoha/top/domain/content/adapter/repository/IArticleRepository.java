@@ -22,12 +22,12 @@ public interface IArticleRepository {
     Optional<ManagedArticle> findOwnedBySlug(long owner, String slug);
     PageResult<ManagedArticle> listOwned(long owner, ArticleManagementFilter filter, long offset, int size);
     long createDraft(long owner, ArticleContent content, java.time.Instant draftPublishedAt);
-    boolean save(long owner, long id, int version, ArticleContent content, boolean autosave,
+    boolean save(long owner, long id, int version, Long previousSeriesId, ArticleContent content, boolean autosave,
                  java.time.Instant publishedAt, java.time.Instant draftPublishedAt);
     boolean transition(long owner, long id, int version, PublicationAction action);
     boolean publishPublic(long owner, long id, int version, java.time.Instant publishedAt);
     record DueArticle(long owner, long id, int version) {}
-    boolean schedule(long owner, long id, int version, ArticleContent content, Instant at, List<Long> publicMedia);
+    boolean schedule(long owner, long id, int version, Long previousSeriesId, ArticleContent content, Instant at, List<Long> publicMedia);
     boolean cancelSchedule(long owner, long id, int version);
     List<DueArticle> due(int limit);
     boolean publishDue(long owner, long id, int version);

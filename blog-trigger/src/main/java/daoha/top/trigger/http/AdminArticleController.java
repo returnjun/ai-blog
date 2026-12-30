@@ -4,6 +4,7 @@ import daoha.top.api.IAdminArticleService;
 import daoha.top.api.dto.*;
 import daoha.top.api.response.Response;
 import daoha.top.domain.content.model.entity.ManagedArticle;
+import daoha.top.domain.content.model.entity.ArticleSeries;
 import daoha.top.domain.publication.model.valobj.PublicationAction;
 import daoha.top.domain.content.model.valobj.ArticleContent;
 import daoha.top.domain.content.model.valobj.ArticleManagementFilter;
@@ -98,7 +99,7 @@ public class AdminArticleController implements IAdminArticleService {
     private ArticleContent content(ArticleWriteDTO request) {
         return new ArticleContent(request.slug(), request.articleType(), request.title(), request.summary(),
                 request.bodyMarkdown(), request.coverMediaId(), request.tags(),
-                request.visibility(), request.contentDate(), request.featuredRank());
+                request.visibility(), request.contentDate(), request.featuredRank(), ArticleSeries.parseId(request.seriesId()));
     }
 
     private ManagedArticleDTO dto(ManagedArticle article) {
@@ -107,7 +108,7 @@ public class AdminArticleController implements IAdminArticleService {
                 content.bodyMarkdown(), content.coverMediaId(), content.tags(), content.visibility(),
                 content.contentDate(), content.featuredRank(), article.status(), article.version(), article.createdAt(),
                 article.updatedAt(), article.publishedAt(), article.deletedAt(), article.draftPublishedAt(),
-                article.scheduledAt(), article.scheduleFailed());
+                article.scheduledAt(), article.scheduleFailed(), content.seriesId(), article.seriesName());
     }
 
     private <T> Response<T> success(T body) {

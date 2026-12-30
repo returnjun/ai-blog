@@ -16,21 +16,23 @@ final class StudioAiContentReader {
 
     record Source(String select, String publicPath) {}
     static final Source ARTICLES = new Source("""
-            SELECT id, slug, title, summary, body_markdown, article_type AS kind, tags AS labels,
+            SELECT a.id, slug, title, summary, body_markdown, article_type AS kind, tags AS labels,
                    status, visibility, deleted_at, version, NULL AS repository_url, NULL AS demo_url,
-                   content_date, DATE(DATE_ADD(published_at, INTERVAL 8 HOUR)) AS published_date
-            FROM article WHERE owner_id = ?
+                   content_date, DATE(DATE_ADD(published_at, INTERVAL 8 HOUR)) AS published_date,
+                   s.id AS series_id, s.name AS series_name
+            FROM article a LEFT JOIN article_series s ON s.id = a.series_id AND s.owner_id = a.owner_id
+            WHERE a.owner_id = ?
             """, "/articles/");
     static final Source PROJECTS = new Source("""
             SELECT id, slug, name AS title, summary, body_markdown, development_stage AS kind, tech_stack AS labels,
                    status, 'PUBLIC' AS visibility, deleted_at, version, repository_url, demo_url,
-                   NULL AS content_date, NULL AS published_date
+                   NULL AS content_date, NULL AS published_date, NULL AS series_id, NULL AS series_name
             FROM project WHERE owner_id = ?
             """, "/projects/");
 
     private static final String META = """
             id, slug, title, summary, kind, labels, status, visibility, deleted_at IS NOT NULL AS in_trash,
-            version, repository_url, demo_url, content_date, published_date
+            version, repository_url, demo_url, content_date, published_date, series_id, series_name
             """;
     private final JdbcTemplate db;
 
@@ -89,6 +91,11 @@ final class StudioAiContentReader {
         item.put("version", rs.getInt("version"));
         item.put("status", status);
         if (article) {
+            Long seriesId = rs.getObject("series_id", Long.class);
+            if (seriesId != null) {
+                item.put("seriesId", seriesId);
+                item.put("seriesName", rs.getString("series_name"));
+            }
             item.put("visibility", visibility);
             item.put("contentDate",rs.getString("content_date"));
             item.put("publishedDate",rs.getString("published_date"));

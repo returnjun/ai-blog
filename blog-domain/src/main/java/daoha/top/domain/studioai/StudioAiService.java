@@ -39,13 +39,15 @@ public class StudioAiService {
     private final StudioWebSearch web;
     private final StudioAgentService agent;
     private final StudioArticleSeo articleSeo;
+    private final StudioAiSeriesReader series;
     private final StudioAiConversationService conversations;
 
     public StudioAiService(StudioAiStore store, StudioGatewayService gateways, ArticleManagementService articles,
                            MediaLibraryService library, IMediaAssetRepository assets, StudioAiAttachments attachments,
                            TransactionTemplate transactions, StudioEditService edits, StudioWebSearch web, StudioAgentService agent,
-                           StudioAiConversationService conversations, StudioArticleSeo articleSeo) {
+                           StudioAiConversationService conversations, StudioArticleSeo articleSeo, StudioAiSeriesReader series) {
         this.articleSeo = articleSeo;
+        this.series = series;
         this.store = store;
         this.gateways = gateways;
         this.articles = articles;
@@ -171,16 +173,17 @@ public class StudioAiService {
             var history = store.recentCompleted(owner, id, 24);
             var metadata = files(owner, id);
             var fileContext = new StudioAiFileContext(owner, attachments, metadata);
-            String instruction = fileContext.instruction(work.text(), fileIds);
+            String instruction = work.text();
             if ("AUTO".equals(work.action())) {
-                agent.run(gateways.agent(gateway),work,history,context(history,metadata),instruction,
-                        query -> tools(owner,id,metadata,fileContext,query), images -> readImages(owner,images));
+                agent.run(gateways.agent(gateway),work,history,context(history,metadata),fileContext,
+                        (query,ids) -> tools(owner,id,metadata,fileContext,ids,query), images -> readImages(owner,images));
                 return;
             }
             if (!publish && !selected.isEmpty()) instruction += "\n本轮图片按顺序对应的媒体 ID：" + selected;
             var answer = gateways.connect(gateway).respond(work.model(), context(history, metadata), instruction,
                     readImages(owner, selected), publish, type,
-                    tools(owner, id, metadata, fileContext, StudioWebSearch.requested(work.text())));
+                    tools(owner, id, metadata, fileContext, fileContext.select(work.text(),fileIds,history,""),
+                            StudioWebSearch.requested(work.text())));
             transactions.executeWithoutResult(status -> {
                 if (publish) {
                     var article = publication(answer, selected, type);
@@ -297,7 +300,7 @@ public class StudioAiService {
     }
 
     private StudioAiModel.Tools tools(long owner, long id, Map<Long,StudioAiAttachments.Info> metadata,
-                                      StudioAiFileContext files, String searchTerm) {
+                                      StudioAiFileContext files, List<Long> selectedFiles, String searchTerm) {
         return new StudioAiModel.Tools() {
             private final Map<Boolean,String> results = new HashMap<>();
             private final Set<StudioAiModel.ArticleRead> reads = new HashSet<>();
@@ -316,8 +319,14 @@ public class StudioAiService {
                 return JSON.toJSONString(edits.versions(owner,articleId,before).stream()
                         .map(v -> Map.of("version",v.version(),"title",v.title(),"savedAt",v.savedAt().toString())).toList());
             }
-            public String readAttachment(long fileId, int offset) { return files.read(fileId, offset); }
+            public StudioAiModel.FileInput fileInput() { return files.material(selectedFiles); }
+            public String readAttachment(long fileId, int offset) {
+                if (!selectedFiles.contains(fileId)) throw SiteException.notFound("本轮未选取这个附件");
+                return files.read(fileId, offset);
+            }
             public String searchArticles(String query, int page) { return store.searchArticles(owner, query, page); }
+            public String listArticleSeries(String query, int page) { return series.list(owner, query, page); }
+            public String readArticleSeries(long seriesId, int page) { return series.read(owner, seriesId, page); }
             public String readArticle(long articleId, int offset) {
                 String text=store.readArticle(owner,articleId,offset);
                 var article=JSON.parseObject(text);

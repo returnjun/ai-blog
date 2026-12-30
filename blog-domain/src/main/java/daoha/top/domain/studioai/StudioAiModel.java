@@ -17,8 +17,13 @@ public interface StudioAiModel {
         }
     }
 
+    record FileInput(String json, boolean hasMore) {}
+
     interface Tools {
+        FileInput fileInput();
         String searchArticles(String query, int page);
+        String listArticleSeries(String query, int page);
+        String readArticleSeries(long seriesId, int page);
         String readArticle(long articleId, int offset);
         String readSeo(long articleId, boolean audit);
         Optional<ArticleRead> singleArticleRead();

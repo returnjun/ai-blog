@@ -1,6 +1,7 @@
 package daoha.top.infrastructure.dao;
 
 import daoha.top.infrastructure.dao.po.ArticlePO;
+import daoha.top.infrastructure.dao.po.ArticleSeriesPO;
 import org.apache.ibatis.annotations.Mapper;
 import org.apache.ibatis.annotations.Param;
 
@@ -18,9 +19,20 @@ public interface IArticleDao {
      * articleType 为空时展示三种文章分区，显式传入 PAGE 可检索独立页面。
      */
     record PublicFilter(String articleType, String tag, String keyword,
-                        LocalDateTime publishedFrom, LocalDateTime publishedBefore) {}
+                        LocalDateTime publishedFrom, LocalDateTime publishedBefore, Long seriesId) {}
 
     record OwnedFilter(boolean inTrash, List<String> statuses, String articleType, String visibility, String title) {}
+
+    int insertSeries(ArticleSeriesPO series);
+    List<ArticleSeriesPO> ownedSeries(@Param("ownerId") long ownerId);
+    boolean ownsSeries(@Param("ownerId") long ownerId, @Param("id") long id);
+    List<ArticleSeriesPO> publishedSeries();
+    ArticleSeriesPO findSeries(@Param("ownerId") long ownerId, @Param("id") long id, @Param("lock") boolean lock);
+    List<ArticlePO> seriesArticles(@Param("ownerId") long ownerId, @Param("id") long id);
+    int updateSeries(@Param("ownerId") long ownerId, @Param("id") long id, @Param("name") String name);
+    int setSeriesPositions(@Param("ids") List<Long> ids);
+    int detachSeries(@Param("ownerId") long ownerId, @Param("id") long id);
+    int deleteSeries(@Param("ownerId") long ownerId, @Param("id") long id);
 
     /** 创建草稿并回填自增 ID，发布状态、版本和创建时间由数据库初始化。 */
     int insertDraft(ArticlePO article);

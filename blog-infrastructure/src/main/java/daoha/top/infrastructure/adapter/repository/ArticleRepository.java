@@ -24,7 +24,9 @@ import java.time.LocalDateTime;
 import java.time.ZoneId;
 import java.time.ZoneOffset;
 import java.util.List;
+import java.util.Objects;
 import java.util.Optional;
+import java.util.stream.Stream;
 
 /** 调用文章 Mapper 的公开详情查询，把数据库表示转换为内容域使用的实体。 */
 @Repository
@@ -56,7 +58,7 @@ public class ArticleRepository implements IArticleRepository {
             if (from.getYear() < 1000) from = null;
             if (before.getYear() > 9999) before = null;
         }
-        var criteria = new IArticleDao.PublicFilter(filter.type(), filter.tag(), filter.keyword(), from, before);
+        var criteria = new IArticleDao.PublicFilter(filter.type(), filter.tag(), filter.keyword(), from, before, filter.seriesId());
         var items = articleDao.listPublicSummaries(criteria, offset, size).stream().map(this::toSummary).toList();
         return new PageResult<>(items, articleDao.countPublic(criteria));
     }
@@ -64,7 +66,8 @@ public class ArticleRepository implements IArticleRepository {
     private PublicArticleSummary toSummary(ArticlePO row) {
         return new PublicArticleSummary(row.getId(), row.getSlug(), row.getArticleType(), row.getTitle(), row.getSummary(),
                 row.getCoverMediaId(), JSON.parseArray(row.getTags(), String.class),
-                row.getContentDate(), utc(row.getPublishedAt()), publicUpdatedAt(row), seo(row));
+                row.getContentDate(), utc(row.getPublishedAt()), publicUpdatedAt(row), seo(row),
+                row.getSeriesId(), row.getSeriesName());
     }
 
     private Instant publicUpdatedAt(ArticlePO row) {
@@ -102,7 +105,7 @@ public class ArticleRepository implements IArticleRepository {
 
     @Override
     public long createDraft(long owner, ArticleContent content, Instant draftPublishedAt) {
-        ArticlePO row = writable(owner, content, draftPublishedAt);
+        ArticlePO row = writable(owner, null, content, draftPublishedAt);
         row.setInitialCommentsOpen(ArticleContent.supportsComments(content.slug()));
         try {
             articleDao.insertDraft(row);
@@ -113,9 +116,9 @@ public class ArticleRepository implements IArticleRepository {
     }
 
     @Override
-    public boolean save(long owner, long id, int version, ArticleContent content, boolean autosave,
+    public boolean save(long owner, long id, int version, Long previousSeriesId, ArticleContent content, boolean autosave,
                         Instant publishedAt, Instant draftPublishedAt) {
-        ArticlePO row = writable(owner, content, draftPublishedAt);
+        ArticlePO row = writable(owner, previousSeriesId, content, draftPublishedAt);
         row.setPublishedAt(databaseTime(publishedAt));
         row.setId(id);
         row.setVersion(version);
@@ -129,7 +132,7 @@ public class ArticleRepository implements IArticleRepository {
     private RuntimeException writeConflict(DataIntegrityViolationException error) {
         if (error instanceof DuplicateKeyException) return SiteException.conflict("该文章地址已被使用");
         if (error.getMostSpecificCause() instanceof java.sql.SQLException sql && sql.getErrorCode() == 1452)
-            return SiteException.conflict("引用的媒体已经变化，请刷新后重试");
+            return SiteException.conflict("引用的媒体或专栏已经变化，请刷新后重试");
         return error;
     }
 
@@ -149,8 +152,8 @@ public class ArticleRepository implements IArticleRepository {
     }
 
     @Override
-    public boolean schedule(long owner, long id, int version, ArticleContent content, Instant at, List<Long> publicMedia) {
-        ArticlePO row = writable(owner, content, null);
+    public boolean schedule(long owner, long id, int version, Long previousSeriesId, ArticleContent content, Instant at, List<Long> publicMedia) {
+        ArticlePO row = writable(owner, previousSeriesId, content, null);
         row.setId(id);
         row.setVersion(version);
         row.setScheduledAt(databaseTime(at));
@@ -184,8 +187,18 @@ public class ArticleRepository implements IArticleRepository {
         return articleDao.failSchedule(owner, id, version) == 1;
     }
 
-    private ArticlePO writable(long owner, ArticleContent content, Instant draftPublishedAt) {
+    private ArticlePO writable(long owner, Long previousSeriesId, ArticleContent content, Instant draftPublishedAt) {
+        // 变更归属与专栏管理统一先锁专栏、后写文章。双向转移按相同的编号顺序加锁。
+        if (!Objects.equals(previousSeriesId, content.seriesId())) {
+            var ids = Stream.of(previousSeriesId, content.seriesId()).filter(Objects::nonNull).sorted().toList();
+            for (long id : ids) {
+                if (articleDao.findSeries(owner, id, true) != null) continue;
+                if (Objects.equals(previousSeriesId, id)) throw SiteException.conflict("原专栏已删除，请重新加载文章");
+                throw SiteException.notFound("专栏不存在");
+            }
+        }
         ArticlePO row = new ArticlePO();
+        row.setSeriesId(content.seriesId());
         row.setOwnerId(owner);
         row.setSlug(content.slug());
         row.setArticleType(content.articleType());
@@ -204,12 +217,13 @@ public class ArticleRepository implements IArticleRepository {
     private ManagedArticle toManaged(ArticlePO row) {
         var content = new ArticleContent(row.getSlug(), row.getArticleType(), row.getTitle(), row.getSummary(),
                 row.getBodyMarkdown(), row.getCoverMediaId(),
-                JSON.parseArray(row.getTags(), String.class), row.getVisibility(), row.getContentDate(), row.getFeaturedRank());
+                JSON.parseArray(row.getTags(), String.class), row.getVisibility(), row.getContentDate(),
+                row.getFeaturedRank(), row.getSeriesId());
         List<Long> approvals = row.getScheduledMedia() == null ? List.of()
                 : List.copyOf(JSON.parseArray(row.getScheduledMedia(), Long.class));
         return new ManagedArticle(row.getId(), content, row.getStatus(), row.getVersion(), utc(row.getCreatedAt()),
                 utc(row.getUpdatedAt()), utc(row.getPublishedAt()), utc(row.getDeletedAt()), utc(row.getDraftPublishedAt()),
-                utc(row.getScheduledAt()), approvals, row.isScheduleFailed());
+                utc(row.getScheduledAt()), approvals, row.isScheduleFailed(), row.getSeriesName());
     }
 
     private LocalDateTime databaseTime(Instant time) {
@@ -226,6 +240,7 @@ public class ArticleRepository implements IArticleRepository {
                 article.getId(), article.getSlug(), article.getArticleType(), article.getTitle(),
                 article.getSummary(), article.getBodyMarkdown(),
                 article.getCoverMediaId(), JSON.parseArray(article.getTags(), String.class),
-                article.getContentDate(), utc(article.getPublishedAt()), publicUpdatedAt(article), seo(article));
+                article.getContentDate(), utc(article.getPublishedAt()), publicUpdatedAt(article), seo(article),
+                article.getSeriesId(), article.getSeriesName());
     }
 }

@@ -1,14 +1,88 @@
-# 个人网站
+<h1 align="center">春日部邮局</h1>
 
-这是个人网站的 Java 17 / Spring Boot 后端。MyBatis 从 MySQL 读取文章、作品、工具和站点设置。浏览器中的访客网站和站主写作台由相邻的 [blog-front 前端项目](../blog-front/README.md) 提供，使用同源 HTTP 接口读取内容、写作和管理媒体。
+<p align="center">一个带 AI 写作台的个人博客。在这里写技术手记、整理相册，也给未来的自己寄一封信。</p>
 
-## 发布
+<p align="center">
+  <a href="#写作台">写作台</a> ·
+  <a href="#手机阅读">手机阅读</a> ·
+  <a href="#本地启动">本地启动</a> ·
+  <a href="https://github.com/returnjun/blog-front">前端仓库</a> ·
+  <a href="docs/api/openapi.yaml">OpenAPI</a> ·
+  <a href="docs/dev-ops/DEPLOY.md">部署指南</a>
+</p>
 
-参见[部署和迁移说明](docs/dev-ops/DEPLOY.md)。Java 与 Node 直接运行和 Docker Compose 共用同一份 JAR、前端文件和数据库结构。迁移现有博客时一并备份数据库、上传目录和模型主密钥。
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/snow.jpg">
+  <img src="docs/screenshots/home.jpg" width="100%" alt="春日部邮局首页，红邮筒下方有文章手记、作品展柜、工具口袋和做个大决定四个入口">
+</picture>
+
+<p align="center"><a href="docs/screenshots/home.jpg">晴天</a> · <a href="docs/screenshots/snow.jpg">雪天</a>　｜　Java 17 · Spring Boot · MyBatis · MySQL · Node.js</p>
+
+## 写作台
+
+写第一篇面试笔记时，就能在编辑器里新建「实习面试」专栏。等几篇文章攒齐，再把简历准备、模拟面试和面试复盘排成一条阅读路线。**专栏顺序由你决定**，每篇文章都有独立网址。
+
+| 写文章 | 整理专栏 |
+| :--- | :--- |
+| [![新建文章，在投递设置中创建并选中实习面试专栏](docs/screenshots/editor.png)](docs/screenshots/editor.png) | [![专栏管理，按阅读顺序排列四篇面试手记](docs/screenshots/series.png)](docs/screenshots/series.png) |
+| 自动保存草稿，插入图片和视频。可以立即发布，也可以预约时间。 | 可以改名、移动文章或指定顺序。删除专栏后，文章保留原来的发布状态和可见性。 |
+
+### 用对话管理博客
+
+把 UTF-8 编码的 TXT 笔记拖进对话，请助手先整理草稿，再接着安排专栏顺序。上传照片后，也能用同一个对话管理相册。
+
+> 帮我把这份笔记整理成技术草稿，保留我理解错的地方，先别发布。
+>
+> 把刚才那篇加入「博客开发手记」，排在第一篇。
+>
+> 把这次上传的照片放进新相册「冬日散步」，先设为私密。
+
+| 管理专栏 | 管理相册 |
+| :--- | :--- |
+| [![写作台对话提供新建专栏、加入专栏和调整顺序等操作](docs/screenshots/agent-series.png)](docs/screenshots/agent-series.png) | [![写作台对话提供设置封面、添加照片、修改说明和公开相册等操作](docs/screenshots/agent-albums.png)](docs/screenshots/agent-albums.png) |
+
+助手按当前任务加载工具。没要求公开的新稿默认保存为私密草稿。公开相册、删除相册或删除专栏时，助手会先列出影响范围，等待你单独确认。
+
+## 手机阅读
+
+| 找到文章 | 打开来信 | 开始专注 |
+| :---: | :---: | :---: |
+| [![按类型、专栏、关键词和标签筛选文章](docs/screenshots/posts.jpg)](docs/screenshots/posts.jpg) | [![文章正文、封面、标签和底部阅读进度](docs/screenshots/reader.jpg)](docs/screenshots/reader.jpg) | [![番茄专注钟显示 25 分钟倒计时及长短休息选项](docs/screenshots/focus.jpg)](docs/screenshots/focus.jpg) |
+
+在[作品展柜](docs/screenshots/projects.jpg)按技术栈和开发阶段找项目，或打开[工具口袋](docs/screenshots/tools.jpg)写一封定时投递的邮件。读者可以注册、评论和回复，站主可以在后台查看阅读统计、管理友链和背景音乐。
 
 ## 本地启动
 
-需要 JDK 17、Maven（推荐 3.9.x）和 MySQL。开发环境使用 `127.0.0.1:3306/personal_site`。新库依次执行[建库](docs/dev-ops/mysql/sql/00_create_personal_site.sql)、[基础七表](docs/dev-ops/mysql/sql/personal_site_v1_7_tables.sql)、[读者与评论](docs/dev-ops/mysql/sql/02_reader_discussion.sql)、[阅读统计](docs/dev-ops/mysql/sql/03_reading_metrics.sql)、[写作台 AI 会话](docs/dev-ops/mysql/sql/04_studio_ai.sql)、[对话模型记录](docs/dev-ops/mysql/sql/05_studio_ai_model.sql)、[默认开启文章评论](docs/dev-ops/mysql/sql/06_article_comments_default_open.sql)、[对话文件附件](docs/dev-ops/mysql/sql/07_studio_ai_attachments.sql)、[后台对话与发布](docs/dev-ops/mysql/sql/08_studio_ai_tasks.sql)、[做个大决定](docs/dev-ops/mysql/sql/09_decision_board.sql)、[决定配图](docs/dev-ops/mysql/sql/10_decision_photo.sql)、[首条请求防重](docs/dev-ops/mysql/sql/11_studio_ai_retired_request.sql)、[对话模型偏好](docs/dev-ops/mysql/sql/12_studio_ai_model_preference.sql)、[写作台改稿与历史版本](docs/dev-ops/mysql/sql/13_studio_article_review.sql)、[对话自动操作](docs/dev-ops/mysql/sql/14_studio_agent.sql)、[工作台创作足迹](docs/dev-ops/mysql/sql/15_studio_activity.sql)、[草稿预设发布时间](docs/dev-ops/mysql/sql/16_draft_publication_time.sql)、[定时发布](docs/dev-ops/mysql/sql/17_article_schedule.sql)、[站主模型连接](docs/dev-ops/mysql/sql/18_studio_gateway.sql)、[相册](docs/dev-ops/mysql/sql/19_photo_album.sql)、[关于我](docs/dev-ops/mysql/sql/20_about_page.sql)、[未来的一封信](docs/dev-ops/mysql/sql/21_future_letter.sql)、[移除文章分类](docs/dev-ops/mysql/sql/22_remove_article_categories.sql)、[文章评论直接发布](docs/dev-ops/mysql/sql/23_publish_article_comments.sql)、[全站累计访客](docs/dev-ops/mysql/sql/24_site_visitors.sql)、[首页友链](docs/dev-ops/mysql/sql/25_friend_links.sql)、[累计浏览量](docs/dev-ops/mysql/sql/26_site_views.sql)、[同页浏览去重](docs/dev-ops/mysql/sql/27_site_page_view_window.sql)、[文章 SEO 和公开网址记录](docs/dev-ops/mysql/sql/28_article_seo.sql)、[按日统计访问](docs/dev-ops/mysql/sql/29_daily_analytics.sql)、[按分项校准累计浏览量](docs/dev-ops/mysql/sql/30_reconcile_view_totals.sql)、[写作台找回邮箱](docs/dev-ops/mysql/sql/31_admin_password_recovery.sql)。已有库在升级前暂停写入，按顺序补齐尚未执行的迁移，每个脚本只运行一次。Docker 新数据卷按同一顺序初始化。
+这个仓库提供 Java 后端。[blog-front](https://github.com/returnjun/blog-front) 提供访客网站、写作台和同源代理。下面的命令适用于 Windows PowerShell，需要 JDK 17、Maven 3.9.x（推荐）、MySQL 8.0 和 Node.js 18.11 或更高版本。
+
+**1. 获取前后端代码**
+
+```powershell
+git clone https://github.com/returnjun/ai-blog.git blog
+git clone https://github.com/returnjun/blog-front.git
+cd blog
+```
+
+**2. 初始化 MySQL**
+
+本地默认使用 `127.0.0.1:3306/personal_site`。新库先执行[建库脚本](docs/dev-ops/mysql/sql/00_create_personal_site.sql)和[基础七表](docs/dev-ops/mysql/sql/personal_site_v1_7_tables.sql)，再按顺序执行 [SQL 目录](docs/dev-ops/mysql/sql)中的 `02` 至 `33` 号迁移。已有库请先[备份、停写并核对版本](docs/dev-ops/DEPLOY.md)，只补尚未执行的脚本。
+
+<details>
+<summary>查看完整的 SQL 顺序、升级注意事项和可选的历史归档</summary>
+
+Docker 新数据卷由 [init.sql](docs/dev-ops/mysql/init.sql) 加载下列脚本。宿主机请使用各文件的本地路径，按表格从上到下、每行从左到右执行一次。
+
+| 顺序 | SQL 文件 |
+| --- | --- |
+| 建库 | [00 建库](docs/dev-ops/mysql/sql/00_create_personal_site.sql) · [01 基础七表](docs/dev-ops/mysql/sql/personal_site_v1_7_tables.sql) |
+| 迁移 2–5 | [02 读者与评论](docs/dev-ops/mysql/sql/02_reader_discussion.sql) · [03 阅读统计](docs/dev-ops/mysql/sql/03_reading_metrics.sql) · [04 写作台 AI 会话](docs/dev-ops/mysql/sql/04_studio_ai.sql) · [05 对话模型记录](docs/dev-ops/mysql/sql/05_studio_ai_model.sql) |
+| 迁移 6–9 | [06 默认开启文章评论](docs/dev-ops/mysql/sql/06_article_comments_default_open.sql) · [07 对话文件附件](docs/dev-ops/mysql/sql/07_studio_ai_attachments.sql) · [08 后台对话与发布](docs/dev-ops/mysql/sql/08_studio_ai_tasks.sql) · [09 做个大决定](docs/dev-ops/mysql/sql/09_decision_board.sql) |
+| 迁移 10–13 | [10 决定配图](docs/dev-ops/mysql/sql/10_decision_photo.sql) · [11 首条请求防重](docs/dev-ops/mysql/sql/11_studio_ai_retired_request.sql) · [12 对话模型偏好](docs/dev-ops/mysql/sql/12_studio_ai_model_preference.sql) · [13 写作台改稿与历史版本](docs/dev-ops/mysql/sql/13_studio_article_review.sql) |
+| 迁移 14–17 | [14 对话自动操作](docs/dev-ops/mysql/sql/14_studio_agent.sql) · [15 工作台创作足迹](docs/dev-ops/mysql/sql/15_studio_activity.sql) · [16 草稿预设发布时间](docs/dev-ops/mysql/sql/16_draft_publication_time.sql) · [17 定时发布](docs/dev-ops/mysql/sql/17_article_schedule.sql) |
+| 迁移 18–21 | [18 站主模型连接](docs/dev-ops/mysql/sql/18_studio_gateway.sql) · [19 相册](docs/dev-ops/mysql/sql/19_photo_album.sql) · [20 关于我](docs/dev-ops/mysql/sql/20_about_page.sql) · [21 未来的一封信](docs/dev-ops/mysql/sql/21_future_letter.sql) |
+| 迁移 22–25 | [22 移除文章分类](docs/dev-ops/mysql/sql/22_remove_article_categories.sql) · [23 文章评论直接发布](docs/dev-ops/mysql/sql/23_publish_article_comments.sql) · [24 全站累计访客](docs/dev-ops/mysql/sql/24_site_visitors.sql) · [25 首页友链](docs/dev-ops/mysql/sql/25_friend_links.sql) |
+| 迁移 26–29 | [26 累计浏览量](docs/dev-ops/mysql/sql/26_site_views.sql) · [27 同页浏览去重](docs/dev-ops/mysql/sql/27_site_page_view_window.sql) · [28 文章 SEO 和公开网址记录](docs/dev-ops/mysql/sql/28_article_seo.sql) · [29 按日统计访问](docs/dev-ops/mysql/sql/29_daily_analytics.sql) |
+| 迁移 30–33 | [30 按分项校准累计浏览量](docs/dev-ops/mysql/sql/30_reconcile_view_totals.sql) · [31 写作台找回邮箱](docs/dev-ops/mysql/sql/31_admin_password_recovery.sql) · [32 文章专栏](docs/dev-ops/mysql/sql/32_article_series.sql) · [33 专栏管理](docs/dev-ops/mysql/sql/33_series_management.sql) |
 
 已升级到第 18 号迁移的库，先执行 19 创建 `photo_album` 与 `photo_album_item` 两张表，媒体删除保护也依赖这两张表。再执行 20 关闭已有 `about` 页面评论，保留正文、版本、发表时间和历史留言。原先开启评论的页面会由数据库触发器更新修改时间。第 20 号迁移不会创建页面，也不会改动其他文章的评论开关。第 21 号迁移创建 `future_letter` 表，保存读者信件及投递状态。
 
@@ -18,13 +92,33 @@
 
 本地站主建好后，可选用[2025 年下半年阅读归档](docs/dev-ops/mysql/sql/personal_site_archive_2025_h2.sql)填充首页、作品集和工具目录。脚本默认使用 `admin`，可在同一数据库连接中设置 `@archive_owner_login` 指定已有站主。重复执行会按网址标识跳过已导入的内容。
 
-Windows 下在项目根目录运行[启动脚本](start-local.ps1)。第一次创建站主账号时使用：
+</details>
+
+**3. 启动后端**
+
+在项目根目录运行[启动脚本](start-local.ps1)。首次建号时按提示输入数据库密码、站主登录名和密码。
 
 ```powershell
 .\start-local.ps1 -BootstrapAdmin
 ```
 
-脚本会在缺少配置时提示输入数据库密码及首次建号凭据，密码输入隐藏。首次建号只在管理员表为空时进行，登录名统一为小写，密码至少 12 个字符且 UTF-8 长度最多 72 字节。后续运行 `.\start-local.ps1`，打开[公开站点设置接口](http://127.0.0.1:8091/api/v1/settings)确认后端可用。另在相邻的 `blog-front` 目录运行 `npm start`，从[前端首页](http://127.0.0.1:5173/)进入网站与写作台。用 `-Port` 切换本次监听端口，按 Ctrl+C 停止前台运行的服务。
+已有站主时直接运行 `.\start-local.ps1`。打开[公开设置接口](http://127.0.0.1:8091/api/v1/settings)检查后端是否可用。
+
+**4. 启动前端**
+
+另开一个终端，从后端仓库根目录进入相邻的前端目录。前端无需安装依赖。
+
+```powershell
+cd ../blog-front
+npm start
+```
+
+打开[博客首页](http://127.0.0.1:5173/)或[站主写作台](http://127.0.0.1:5173/admin/)。需要 AI 功能时，在「对话 → 模型设置」配置服务地址、协议和 API Key。
+
+<details>
+<summary>查看环境变量、首次建号和 IDEA 启动说明</summary>
+
+[启动脚本](start-local.ps1) 会隐藏密码输入。首次建号只在管理员表为空时进行，登录名统一为小写，密码至少 12 个字符且 UTF-8 长度最多 72 字节。用 `-Port` 切换本次监听端口，按 Ctrl+C 停止前台运行的服务。
 
 在 IDEA 中直接运行 `daoha.top.Application` 时，将工作目录设为项目根目录。可以在运行配置的环境变量中设置 `PERSONAL_SITE_DB_PASSWORD`，也可以将 `PERSONAL_SITE_DB_PASSWORD=本机MySQL密码` 写入根目录下的 `config/application-dev.properties`。此文件仅用于本机开发，Git 会忽略它。修改后重新运行应用即可生效。
 
@@ -35,6 +129,19 @@ Windows 下在项目根目录运行[启动脚本](start-local.ps1)。第一次�
 | `PERSONAL_SITE_DB_PASSWORD` | MySQL 连接密码。数据库账号与 JDBC 地址可通过 `SPRING_DATASOURCE_USERNAME`、`SPRING_DATASOURCE_URL` 覆盖。 |
 | `PERSONAL_SITE_ADMIN_USERNAME`、`PERSONAL_SITE_ADMIN_PASSWORD` | 首次初始化站主的登录名和密码；可由启动脚本询问。首次建号完成后，日常启动只需要数据库凭据。 |
 | `PERSONAL_SITE_UPLOAD_DIR` | 本机媒体目录，对应配置项 `personal-site.upload-dir`。默认使用启动工作目录下的 `data/uploads`。 |
+
+</details>
+
+## 发布
+
+参见[部署和迁移说明](docs/dev-ops/DEPLOY.md)。Java 与 Node 直接运行和 Docker Compose 共用同一份 JAR、前端文件和数据库结构。迁移现有博客时一并备份数据库、上传目录和模型主密钥。
+
+## 开发参考
+
+从 [应用入口](blog-app/src/main/java/daoha/top/Application.java) 看服务如何启动，从 [OpenAPI](docs/api/openapi.yaml) 查请求和响应。想给助手增加工具，可以先看 [StudioToolRegistry](blog-infrastructure/src/main/java/daoha/top/infrastructure/adapter/port/StudioToolRegistry.java)。
+
+<details>
+<summary>页面与接口 · 身份、文章、专栏、评论和媒体</summary>
 
 ## 页面与接口
 
@@ -50,7 +157,7 @@ Windows 下在项目根目录运行[启动脚本](start-local.ps1)。第一次�
 
 | 模块 | 公开入口 | 写作台入口与操作 |
 |---|---|---|
-| 内容 `content` | `GET /articles` 支持类型、精确标签、关键词、发布日期和分页，只读取摘要列；`GET /articles/{slug}` 返回正文。 | `/admin/articles` 创建草稿、分页；`/{id}` 查看、保存；`PUT /{id}/autosave` 自动保存草稿；`POST /{id}/{publish\|offline\|trash\|restore}` 变更状态。 |
+| 内容 `content` | `GET /articles` 支持类型、专栏、精确标签、关键词、发布日期和分页，只读取摘要列；`GET /articles/{slug}` 返回正文。 | `/admin/articles` 创建草稿、分页；`/{id}` 查看、保存；`PUT /{id}/autosave` 自动保存草稿；`POST /{id}/{publish\|offline\|trash\|restore}` 变更状态。 |
 | 展示 `showcase` | `GET /projects`、`GET /tools` 及各自的 `/{slug}` 详情。作品可按开发阶段、技术栈筛选。 | `/admin/projects`、`/admin/tools` 支持草稿、修改、上下线、回收和恢复。项目阶段与发布状态独立；工具目录另有公开或私密属性。 |
 | 媒体 `media` | `GET /media/{id}` 返回已就绪的公开文件；登录的所有者也可读取自己的已就绪私密文件。 | `GET /admin/media` 分页，`POST /admin/media` 用 multipart 的 `file` 字段上传；`PUT /admin/media/{id}/visibility` 改可见性，`DELETE /admin/media/{id}` 删除。 |
 | 相册 `media` | `GET /albums` 列出公开相册，`GET /albums/{id}` 返回详情，`GET /albums/{id}/photos/{mediaId}` 读取照片或封面。 | `GET /admin/albums` 列出本人相册，`POST /admin/albums` 创建，`GET`、`PUT`、`DELETE /admin/albums/{id}` 查看、整体保存或删除。 |
@@ -64,6 +171,27 @@ Windows 下在项目根目录运行[启动脚本](start-local.ps1)。第一次�
 | 配置 `settings` | `GET /settings` 读取站名、简介、网站时区与每页条数。 | `GET /admin/settings` 查看配置，`PUT /admin/settings/{key}` 按键保存。每页条数支持 1–100，站点时区使用有效时区名称。设置页用 `GET /admin/settings/storage-providers` 读取本次部署已启用的存储方式。 |
 
 读者和站主写请求（含注册、登录、上传）须同源，并带 `X-Blog-Request: 1`。非法输入返回 400，未登录返回 401，来源校验失败返回 403，状态冲突返回 409，限频返回 429。文章改为私密、下线或回收后，公开详情、按文章读取评论和发表评论的接口均返回 404。
+
+### 文章专栏
+
+在写作台「投递设置 → 所属专栏」里选择已有专栏，或点「新建专栏」创建并自动选中。每篇技术、生活或日记文章可加入一个专栏。默认为「不加入专栏」，独立页面不支持专栏。旧站按顺序补齐 [第 32 号](docs/dev-ops/mysql/sql/32_article_series.sql) 和 [第 33 号](docs/dev-ops/mysql/sql/33_series_management.sql) 迁移。第 32 号为旧文章添加可空的专栏归属，第 33 号保留已有归属并启用管理与排序。
+
+- 站主用 `GET /api/v1/admin/series` 列出自己的全部专栏（包括空专栏），用 `POST /api/v1/admin/series` 提交 `{"name":"实习面试"}`，返回编号和名称。单行名称去除首尾空白后为 1 至 60 个字符，同一站主重名返回 409。
+- 创建、保存、自动保存和定时发布用 `seriesId` 写入归属，完整保存时省略或传 `null` 解除归属。只能使用自己的专栏编号。专栏随文章版本一起保存和恢复。公开摘要、正文和写作台文章均返回 `seriesId` 与 `seriesName`。
+- `GET /api/v1/series` 只列出有公开、已发布且未回收文章的专栏，按最新文章时间倒序，`articleCount` 为该专栏的公开篇数。访客打开 `/articles?seriesId=9` 可浏览整个专栏，`GET /api/v1/articles?seriesId=9&type=TECH` 可进一步按类型等条件过滤。
+
+在[专栏管理](http://127.0.0.1:5173/admin/series)选择专栏后可修改名称、调整顺序或删除。以下路径均以 `/api/v1/admin/series` 为前缀。
+
+| 操作 | 请求与结果 |
+|---|---|
+| `GET /{id}` | 返回 `id`、`name`、专栏版本 `version` 及按当前顺序排列的 `articles`，含草稿、私密、定时、已下线和回收站文章。 |
+| `PUT /{id}` | 提交 `{"name":"实习面试复盘","version":3}`。名称校验与新建相同，保存后已有文章直接显示新名称。 |
+| `PUT /{id}/order` | 提交 `{"articleIds":[42,18,35],"version":4}`，必须包含该专栏全部文章的编号，每篇仅一次。缺少、重复或混入其他文章时返回 400。 |
+| `DELETE /{id}?version=5` | 确认后解除全部文章归属并删除专栏，返回 `data: null`。保留正文、网址、发表状态、可见性、定时计划与回收状态。每篇受影响文章的版本递增。恢复历史稿时，已删除的专栏按无归属处理。 |
+
+改名和排序成功后返回最新详情。改名、保存顺序或成员变化会更新专栏版本。写入时使用最新详情中的非负整数版本，版本过期返回 409，请重新读取后再操作。专栏不存在或不属于当前站主时返回 404。
+
+指定 `seriesId` 时先按手动顺序排列再分页。首次排序前按发表时间和文章编号倒序。后来加入或移出再加入的文章排在已排序文章之后，彼此按同一时间规则排列。排序只更新专栏位置和专栏版本，文章的版本和修改时间保持不变。首页和未指定专栏的列表仍按发表时间倒序。
 
 ### 文章评论
 
@@ -108,6 +236,11 @@ MP4 导入及相关集成测试要求运行 Java 的环境能从 `PATH` 调用 `
 首页通过 `GET /api/v1/friend-links` 读取所有可见友链，只返回名称、网址和简介。按排序值从小到大排列，同值按创建编号排序。第 25 号迁移只建空表。写作台的[友链管理](http://127.0.0.1:5173/admin/friend-links)通过 `/api/v1/admin/friend-links` 管理本人记录。修改时提交完整表单及版本，删除时携带版本参数。隐藏保留原记录。网址需以 HTTP 或 HTTPS 开头，不能包含登录信息。每位站主的同一网址只保存一次。
 
 写作台对话的 AUTO 模式可以列出、添加、修改或删除友链。例如“列出我的友链”“把友链「站名」改为隐藏”“把友链 #3 的排序改为 10”。添加时给出站名和完整网址，可选简介、排序和是否展示。可用原站名、原网址或 #编号 指明目标。同名时需指定一条。友链工具与手工管理共用服务，按当前站主校验归属和版本，实际改动与本轮回复在同一事务中提交。
+
+</details>
+
+<details>
+<summary>读者体验 · 搜索、统计、注册、邮件和定时发布</summary>
 
 ### 公开文章与搜索展示
 
@@ -186,13 +319,51 @@ personal-site.reader.mail-from=your-mailbox@example.com
 
 成功的变更和足迹在同一事务提交。首次升级只从已有的创建时间、保存的文章版本等可核对的时间记录回填。历史文章的标注发布日期单独归类，无法还原的编辑没有计入。请在停止写入时执行第 15 号迁移一次。
 
+</details>
+
+<details>
+<summary>AI 写作台 · 对话、附件、按需加载工具、专栏和相册</summary>
+
 ### 写作台对话
 
 站主登录后，点击“工作台”下方的“对话”（`/admin/ai`）。直接输入即可开始聊天，也可以从最近对话中接着聊。按 Enter 发送，Shift + Enter 换行。“对话”支持查询本站文章和作品，包括本站主的草稿、私密和已回收内容。消息、附件引用和发布结果保存在 MySQL，按站主和会话隔离。最近的消息随请求发送，需要更早内容时，模型可以向前翻阅当前会话。
 
 “最近对话”按本地日期分组，支持搜索标题。可点击记录右侧的垃圾桶，或打开记录后点击“删除对话”。确认后，`DELETE /api/v1/admin/ai/conversations/{id}` 在同一事务内删除会话、任务、消息和已绑定的私有文件。历史无法恢复，已发布文章和媒体库图片保留。只允许站主删除自己的记录，已有任务排队或生成时返回 409。删除时保留首条请求编号的哈希，防止旧页面重复发起发布。每位站主最多保留一条模型偏好，无消息正文。已升级至决定配图的数据库需先执行 11 至 14 号迁移。
 
-在同一个输入框中说清要求即可。比如先发“把这段整理成一篇技术草稿”，接着说“把刚才那篇公开发布”，再说“把标题改成《例行检查》，其余不动”。新请求使用 `AUTO`，无需选择文章类型。模型先判断意图，再按需调用查询、写入或追问工具。讨论和建议保持只读，创作未要求公开时默认保存为私密草稿。明确要求发布时可直接公开新稿或已有草稿。每次只处理一篇文章。
+在同一个输入框中说清要求即可。比如先发“把这段整理成一篇技术草稿”，接着说“把刚才那篇公开发布”，再说“把标题改成《例行检查》，其余不动”。新请求使用 `AUTO`，无需选择文章类型。模型先判断意图，再按需调用查询、写入或追问工具。讨论和建议保持只读，创作未要求公开时默认保存为私密草稿。明确要求发布时可直接公开新稿或已有草稿。正文改稿每次只处理一篇文章。
+
+### 对话管理相册
+
+在[相册管理](http://127.0.0.1:5173/admin/albums)点“用 AI 管理”，或在对话里发送“列出我的相册”“新建私密相册「四季」，加入本轮所有附图”“把媒体库的照片 #8 加入相册 #3”。同名相册请用编号。相册编号、媒体编号和文章编号各自独立。
+
+可以改名称、简介、可见性，管理成员、封面和单张说明，移动一张或给出所有照片的目标顺序。新建默认私密。公开相册、向公开相册添加照片时，先核对将公开的照片编号，再单独回复“确认公开”。删除相册需回复“确认删除”。两者都可回复“取消”。确认仅限原会话紧接提示的纯文字回复。相册已变化时需要重新核对。删除相册、移出照片均保留媒体库文件及其独立权限。
+
+### 工具注册与按需加载
+
+[StudioToolRegistry](blog-infrastructure/src/main/java/daoha/top/infrastructure/adapter/port/StudioToolRegistry.java) 在初始化时检查重名及领域写操作映射。每次消息创建独立的工具范围。识别阶段只接收当前消息、附件数量、有限历史和会话指代。按业务范围预选工具，未匹配到操作时只预加载相应目录查询。其余管理工具可经 `load_tools` 发现一次，再通过新请求核对完整定义及参数。
+
+生成阶段的 `resources` 只允许预选本地只读查询。普通闲聊仅有 `load_tools`，需更多资料时逐组申请，实际数据通过查询工具取得。附加查询工具只在下一次模型请求可用。写入由领域动作限定，联网单独校验当前消息中的公开关键词。旧 `CHAT` 只额外允许按需准备待确认的改稿，旧 `PUBLISH` 保留稿件格式化工具。
+
+- 新增只读能力时在 [StudioReadTools](blog-infrastructure/src/main/java/daoha/top/infrastructure/adapter/port/StudioReadTools.java) 注册类别、参数和处理函数。类别自动进入发现目录。数据访问经过当前站主与会话绑定的 `StudioAiModel.Tools`。
+- 新增文章操作时在 [StudioWritingTools](blog-infrastructure/src/main/java/daoha/top/infrastructure/adapter/port/StudioWritingTools.java) 注册定义，在 [StudioAgent.Action](blog-domain/src/main/java/daoha/top/domain/studioai/StudioAgent.java) 声明授权关系，并实现领域校验和事务。
+- 新增独立管理能力时在 [StudioManagementTools](blog-infrastructure/src/main/java/daoha/top/infrastructure/adapter/port/StudioManagementTools.java) 声明适用范围、参数、预选提示和决策类型。在 [StudioAgentService](blog-domain/src/main/java/daoha/top/domain/studioai/StudioAgentService.java) 分派领域服务。预选提示只减少发送的定义，不能授予操作权限。服务端仍须核对站主原话、归属、版本及任务租约。
+- 用 `StudioToolRegistryTest`、`StudioAlbumsIT` 检验范围隔离、旧接口、公开确认和文件保留。隔离环境可通过 JVM 选项 `-Dblog.ai.traceTools=true` 记录协议转换后的工具名及模型选择。默认关闭，不记录对话、回复、参数或密钥。
+
+### 对话管理专栏
+
+如果已完成第 33 号迁移，AI 专栏管理无需新增表。可以从“专栏管理 → 用 AI 管理”选一条可编辑的提示，或在普通对话中直接发消息。示例中的编号需要替换为本人文章或专栏的编号。
+
+| 需求 | 示例消息 |
+|---|---|
+| 查询和分析 | 列出我的专栏。查看专栏「实习面试」的文章和顺序。 |
+| 新建与整理 | 新建专栏「实习面试」，并把文章 #8、#12 加入该专栏。 |
+| 写作 | 在「实习面试」专栏里写一篇关于简历准备的私密草稿。 |
+| 移动与改名 | 把这个专栏里的文章 #12 移到第一位。把这个专栏改名为「求职记录」。 |
+| 全量排序 | 把专栏「求职记录」按 #12、#8 的顺序排列。 |
+| 解除归属 | 把文章 #8 从专栏「求职记录」移出。 |
+| 删除专栏 | 删除专栏「求职记录」。核对助手给出的名称和文章数，单独回复“确认删除”或“取消”。 |
+
+查询可读本人全部专栏，访客端仍然只显示公开文章。指定文章时可用完整标题或 #编号。同名时用编号。仅变更归属支持一次选择多篇，转入新专栏会解除原归属。指定全量顺序时包括未公开和回收站文章。过期版本、错误归属或重复编号会阻止写入。删除确认只接受同一会话紧接着提示的纯文字回复，清空归属并保留全部文章。专栏变更和该轮回复共同提交，授权依据限于站主输入及可核实的会话指代。
 
 改原文支持正文、标题、摘要、标签、类型、可见性、记录日期、发布日期、插图和恢复历史版本。重名、关键要求缺失或涉及未授权的私密文件时，助手会暂停并在当前会话中询问。直接回复编号或补充要求即可。文章归属、版本、媒体权限及任务租约由服务端校验，写入和对话结果在同一事务完成。旧版 `CHAT` 和 `PUBLISH` 请求沿用原语义，旧待审消息仍可核对或放弃。
 
@@ -216,13 +387,18 @@ personal-site.reader.mail-from=your-mailbox@example.com
 
 数据库迁移到 18 后，每位站主独立保存网关配置。API Key 由 AES-GCM 加密，主密钥独立保存。单机首次保存非空密钥时自动生成工作目录下的 `data/private/studio-gateway.key`，请保持工作目录一致、持久挂载并单独备份该文件。多实例应在首次保存前统一设置 `PERSONAL_SITE_AI_MASTER_KEY`（32 字节随机密钥的标准 Base64 编码）。切换启动方式时需沿用相同主密钥，丢失将无法解密已保存的 API Key。
 
+</details>
+
+<details>
+<summary>前端接入 · 同源代理、请求封装和编辑器示例</summary>
+
 ### 前端接入
 
 本地默认后端地址为 `http://127.0.0.1:8091`。浏览器使用相对 URL。若开发服务器另开端口，把 `/api` 和 `/media` 都代理至后端，保持浏览器的 Origin 与后端识别的请求协议、Host、端口一致。打开写作台先调 `GET /api/v1/admin/session`，收到 401 就显示登录页。登录成功后由浏览器自动携带 HttpOnly 会话 Cookie。
 
 | 界面 | 调用顺序与字段 |
 |---|---|
-| 首页与文章列表 | 先读 `GET /api/v1/settings`。接口分页默认 `page=1&size=20`，跟随站点设置时显式传 `size=page_size`。文章按 `type`、`tag`、`keyword`、`publishedDate` 筛选。 |
+| 首页与文章列表 | 先读 `GET /api/v1/settings`。接口分页默认 `page=1&size=20`，跟随站点设置时显式传 `size=page_size`。文章按 `type`、`seriesId`、`tag`、`keyword`、`publishedDate` 筛选。 |
 | 文章详情与关于我 | 用列表的 `slug` 取公开详情，渲染 `bodyMarkdown`。默认列表省略独立页，关于我用 `GET /api/v1/articles/about`。Markdown 渲染关闭原始 HTML。 |
 | 作品与工具 | 作品详情取 `/api/v1/projects/{slug}`。工具详情取 `/api/v1/tools/{slug}`，“进入工具”按钮使用响应中的 `entryUrl`。作品和工具的管理端都用数字 `id`。 |
 | 媒体选择器 | 用 `FormData` 的 `file` 字段上传，单文件上限 25 MB，由浏览器生成 multipart 的 Content-Type。取返回的 `id` 填入 `coverMediaId` 或 `iconMediaId`，正文插入 `![说明](/media/{id})`。文件默认私密，需要公开原文件地址时先改媒体可见性。 |
@@ -282,6 +458,11 @@ article = await api(`/admin/articles/${article.id}/publish`, {
 | 409 / `0409` | 编辑版本或状态冲突时保留输入，重读管理详情后核对修改。名称重复、媒体仍被引用也返回 409，按当前操作展示 `info`。 |
 | 413 / `0413` | 提示重新选择 25 MB 以内的文件。 |
 
+</details>
+
+<details>
+<summary>后端设计 · 写作与媒体的一致性、DDD 模块和扩展方式</summary>
+
 ## 写作与媒体的一致性
 
 - **草稿与发布。** 编辑器可以自动保存草稿，已发布文章由站主明确保存修改。写入携带读取到的 `version`，条件更新同时核对身份、状态与版本。发布操作针对已保存版本，沿用已有的发布时间或草稿预设，两者均为空时取当前时间。`PUBLISHED + PRIVATE` 可用于定稿的私密日记。软删除保留原状态与 slug，恢复时重新检查访问条件。
@@ -319,17 +500,24 @@ article = await api(`/admin/articles/${article.id}/publish`, {
 
 现有数据库允许 `LOCAL`、`COS` 和 `ALIYUN_OSS`。增加其他存储代码时，需要一并迁移 MySQL 中的 `validate_media_asset` 校验。
 
+</details>
+
+<details>
+<summary>回归验证 · 独立测试库与集成测试命令</summary>
+
 ## 回归验证
 
-在独立 MySQL 测试库依次执行基础七表和第 02 至 30 号迁移。若与开发库位于同一实例，准备测试副本时把建库语句和基础脚本的 `USE` 指向测试库，在同一测试库运行后续迁移，然后将 `SPRING_DATASOURCE_URL` 指向该库。请用未创建过 `about` 的测试库验证「关于我」，已有该页时 `DiscussionHttpIT` 会跳过这条用例以保留原文。设置数据库凭据以及 `BLOG_TEST_INBOX_PYTHON`（Python 3.8–3.11 可执行文件路径）后运行。读者集成测试会打开临时回环 SMTP 端口，将真实邮件投递到本次测试的临时收件目录。
+在独立 MySQL 测试库依次执行基础七表和第 02 至 33 号迁移。若与开发库位于同一实例，准备测试副本时把建库语句和基础脚本的 `USE` 指向测试库，在同一测试库运行后续迁移，然后将 `SPRING_DATASOURCE_URL` 指向该库。请用未创建过 `about` 的测试库验证「关于我」，已有该页时 `DiscussionHttpIT` 会跳过这条用例以保留原文。设置数据库凭据以及 `BLOG_TEST_INBOX_PYTHON`（Python 3.8–3.11 可执行文件路径）后运行。读者集成测试会打开临时回环 SMTP 端口，将真实邮件投递到本次测试的临时收件目录。
 
-`PublicArticleHttpIT` 覆盖站点日期边界、组合筛选和分页。`FutureLetterHttpIT` 通过真实读者会话和 MySQL 检查权限、幂等、撤销和到期拆信。该测试关闭后台投递任务，不验证对外邮件送达。
+`ArticleSeriesHttpIT` 覆盖专栏创建、归属、公开范围、组合检索、自动保存、定时变更和历史还原。`ArticleSeriesManagementHttpIT` 覆盖改名、归属和版本校验、排序分页及删除专栏时的文章保留。`PublicArticleHttpIT` 覆盖站点日期边界、组合筛选和分页。`FutureLetterHttpIT` 通过真实读者会话和 MySQL 检查权限、幂等、撤销和到期拆信。该测试关闭后台投递任务，不验证对外邮件送达。
 
 ```powershell
 mvn -pl blog-app -am "-Dtest=*IT" "-Dsurefire.failIfNoSpecifiedTests=false" test
 ```
 
 [DAO 集成测试](blog-app/src/test/java/daoha/top/test/dao)验证 MySQL 约束、查询条件及版本更新。[HTTP 集成测试](blog-app/src/test/java/daoha/top/test/http)启动真实服务端口，覆盖登录、写作、类型与标签筛选、可见性、回收恢复、媒体上传与下载、展示及配置。报告由 Maven 写入 `blog-app/target/surefire-reports/`。
+
+</details>
 
 
 

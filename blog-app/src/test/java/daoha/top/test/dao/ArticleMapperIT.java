@@ -135,18 +135,18 @@ class ArticleMapperIT extends MapperIntegrationSupport {
         }
 
         LocalDateTime first = found.getPublishedAt();
-        PublicFilter archive = new PublicFilter("TECH", "Java", marker, first, first.plusSeconds(1));
+        PublicFilter archive = new PublicFilter("TECH", "Java", marker, first, first.plusSeconds(1), null);
         assertEquals(1, articles.countPublic(archive));
         assertEquals(tech.getId(), articles.listPublic(archive, 0, 1).get(0).getId());
         ArticlePO summaryOnly = articles.listPublicSummaries(archive, 0, 1).get(0);
         assertEquals(tech.getSummary(), summaryOnly.getSummary());
         assertNull(summaryOnly.getBodyMarkdown(), "摘要投影不从数据库取回 LONGTEXT 正文");
         assertTrue(articles.listPublic(archive, 1, 1).isEmpty());
-        assertEquals(0, articles.countPublic(new PublicFilter("TECH", "Jav", marker, null, null)));
-        assertEquals(0, articles.countPublic(new PublicFilter(null, null, marker, null, first)));
-        assertEquals(1, articles.countPublic(new PublicFilter(null, null, marker + " 以及字面字符 %_", null, null)));
-        assertEquals(1, articles.countPublic(new PublicFilter(null, "Java", marker, null, null)));
-        assertEquals(1, articles.countPublic(new PublicFilter("PAGE", "Java", marker, null, null)));
+        assertEquals(0, articles.countPublic(new PublicFilter("TECH", "Jav", marker, null, null, null)));
+        assertEquals(0, articles.countPublic(new PublicFilter(null, null, marker, null, first, null)));
+        assertEquals(1, articles.countPublic(new PublicFilter(null, null, marker + " 以及字面字符 %_", null, null, null)));
+        assertEquals(1, articles.countPublic(new PublicFilter(null, "Java", marker, null, null, null)));
+        assertEquals(1, articles.countPublic(new PublicFilter("PAGE", "Java", marker, null, null, null)));
         List<ArticlePO> featured = articles.listPublicFeatured(100);
         assertTrue(featured.stream().anyMatch(row -> row.getId().equals(tech.getId())));
         assertFalse(featured.stream().anyMatch(row -> marker.equals(row.getTitle())));

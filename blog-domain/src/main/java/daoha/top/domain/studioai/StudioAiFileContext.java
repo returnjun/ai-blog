@@ -7,6 +7,7 @@ import java.nio.ByteBuffer;
 import java.nio.charset.*;
 import java.util.*;
 import java.util.concurrent.*;
+import java.util.regex.Pattern;
 import java.util.zip.ZipInputStream;
 import javax.xml.stream.XMLInputFactory;
 import javax.xml.stream.XMLStreamConstants;
@@ -15,6 +16,22 @@ import javax.xml.stream.XMLStreamException;
 /** One model turn. Source bytes remain private; tool calls can read only this conversation's attachments. */
 final class StudioAiFileContext {
     private static final int TEXT_CHUNK = 6000, DOC_CHARS = 64000, PDF_BYTES = 128 * 1024;
+    // 按 UTF-8 字节控制本轮首次送入模型的文本总量。更长的资料按游标续读。
+    private static final int TEXT_BUDGET = 64 * 1024;
+    private static final Pattern REFERENCE=Pattern.compile(
+            "附件|文件里|文档里|笔记里|长文里|(?:读|看|依据|根据|参考|分析|总结|上一个|那份|刚才|上次|之前|上传).{0,10}(?:文件|文档|笔记|材料|长文|txt)|"+
+            "对话内容里|(?:再|仔细|重新)(?:阅读|读|看看).{0,8}(?:里面|全文)|attachment|uploaded file",
+            Pattern.CASE_INSENSITIVE);
+    private static final Pattern FILE_NAME=Pattern.compile("[\\p{L}\\d_-]\\.(?:txt|md|pdf|docx)(?![a-z0-9])",Pattern.CASE_INSENSITIVE);
+    private static final Pattern IGNORE=Pattern.compile(
+            "(?:忽略|(?:不(?:用|要|许|必|再|需要)|别|无需)(?:再|去)?(?:使用|参考|读|读取|阅读|看|查看|分析|处理)?)(?:之前的|刚才的|这个|这份|本轮的?)?(?:附件|文件|材料|文档|笔记|长文)");
+    private static final Pattern READ=Pattern.compile("阅读|读一下|读完|看看|读一读|查看|概括|总结|分析|\\bread\\b|summari[sz]e",Pattern.CASE_INSENSITIVE);
+    private static final Pattern WRITE=Pattern.compile("发布|发表|保存|写|草稿|更新|改|编辑|插入|恢复|添加|创建|新建|publish|draft|edit|save",Pattern.CASE_INSENSITIVE);
+
+    static boolean readOnlyRequest(String text) {
+        if (text.contains("只读") || text.contains("只在对话中回答") || text.contains("不落库")) return true;
+        return READ.matcher(text).find() && !WRITE.matcher(text).find();
+    }
     private static final Semaphore PDF_SLOTS = new Semaphore(2);
     private static final ExecutorService PIPES = Executors.newFixedThreadPool(4, task -> {
         var thread = new Thread(task, "studio-ai-pdf-pipe");
@@ -33,10 +50,65 @@ final class StudioAiFileContext {
         this.files = files;
     }
 
-    String instruction(String instruction, List<Long> ids) {
-        if (ids.isEmpty()) return instruction;
-        return instruction + "\n\n本轮私有附件参考资料（JSON）\n" +
-                JSON.toJSONString(ids.stream().map(id -> page(id, 0, 1400)).toList());
+    /** 当前选择优先。旧附件必须属于同一会话，且来自明确指代或正在补答的原请求。 */
+    List<Long> select(String text, List<Long> current, List<StudioAiStore.Message> history, String pending) {
+        return select(text,current,history,pending,false);
+    }
+
+    List<Long> select(String text, List<Long> current, List<StudioAiStore.Message> history, String pending,
+                      boolean requestedByIntent) {
+        if (IGNORE.matcher(text).find()) return List.of();
+        if (!current.isEmpty()) return List.copyOf(current);
+        // 点名的旧文件可能已移出最近的对话窗口。按名称找回，重名取最新，同一轮仍最多四份。
+        var named=new LinkedHashMap<String,Long>();
+        String lower=text.toLowerCase(Locale.ROOT);
+        for (var file:files.values()) {
+            String name=file.name().toLowerCase(Locale.ROOT);
+            if (name.contains(".") && lower.contains(name)) named.merge(name,file.id(),Long::max);
+        }
+        if (!named.isEmpty()) {
+            return named.entrySet().stream().sorted(Comparator.comparingInt(e->lower.indexOf(e.getKey())))
+                    .limit(4).map(Map.Entry::getValue).toList();
+        }
+        if (FILE_NAME.matcher(text).find()) return List.of();
+        List<Long> latest=List.of();
+        List<Long> original=List.of();
+        for (int i=history.size()-1;i>=0;i--) {
+            var message=history.get(i);
+            if (!"user".equals(message.role()) || message.attachmentIds().isEmpty()) continue;
+            var batch=message.attachmentIds().stream().filter(files::containsKey).toList();
+            if (latest.isEmpty()) latest=batch;
+            String prior=message.content();
+            if (original.isEmpty() && !prior.isBlank() && (pending.equals(prior) || pending.startsWith(prior+"\n")))
+                original=batch;
+        }
+        if (REFERENCE.matcher(text).find()) return latest;
+        return original.isEmpty() && requestedByIntent ? latest : original;
+    }
+
+    /** 仅供生成阶段使用，独立于站主指令，绝不将附件拼入意图判断或持久化的待办文本。 */
+    StudioAiModel.FileInput material(List<Long> ids) {
+        if (ids.isEmpty()) return new StudioAiModel.FileInput("",false);
+        long textBytes=0;
+        int texts=0;
+        for (long id:ids) {
+            var file=files.get(id);
+            if (file==null) throw SiteException.notFound("本会话中没有这个附件");
+            if (file.mime().startsWith("text/")) {
+                textBytes+=file.size();
+                texts++;
+            }
+        }
+        int chunk=textBytes<=TEXT_BUDGET ? TEXT_BUDGET : TEXT_BUDGET/texts;
+        var pages=new ArrayList<Map<String,Object>>();
+        boolean more=false;
+        for (long id:ids) {
+            var file=files.get(id);
+            var row=page(id,0,file.mime().startsWith("text/") ? chunk : 1400);
+            more |= row.containsKey("nextOffset");
+            pages.add(row);
+        }
+        return new StudioAiModel.FileInput(JSON.toJSONString(pages),more);
     }
 
     String read(long id, int offset) { return JSON.toJSONString(page(id, offset, TEXT_CHUNK)); }

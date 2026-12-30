@@ -142,6 +142,61 @@ class StudioAiFileTurnIT {
         return new StudioAiFileContext(owner,files,map);
     }
 
+    @Test void fullTextAndContinuationUseOneUtf8BudgetAcrossFiles() throws Exception {
+        String note="a".repeat(39000)+"读".repeat(6121)+"🌞结尾!!";
+        var text=upload("长文.txt",note.getBytes(StandardCharsets.UTF_8));
+        assertEquals(57375,text.size());
+        String longer="a".repeat(65535)+"🌞结尾";
+        var large=upload("更长.txt",longer.getBytes(StandardCharsets.UTF_8));
+        var separate=upload("无关.txt",new byte[]{56});
+        var files=context(text,large);
+        var input=files.material(List.of(text.id()));
+        assertFalse(input.hasMore());
+        assertEquals(note,json.readTree(input.json()).get(0).path("text").textValue());
+        var partial=files.material(List.of(large.id()));
+        assertTrue(partial.hasMore());
+        var first=json.readTree(partial.json()).get(0);
+        int offset=first.path("nextOffset").intValue();
+        assertEquals(65535,offset);
+        var tail=json.readTree(files.read(large.id(),offset));
+        assertEquals(longer,first.path("text").asText()+tail.path("text").asText());
+        assertFalse(tail.has("nextOffset"));
+        var pair=json.readTree(files.material(List.of(text.id(),large.id())).json());
+        assertEquals(65536,pair.get(0).path("nextOffset").intValue()+pair.get(1).path("nextOffset").intValue());
+        assertThrows(SiteException.class,()->files.material(List.of(separate.id())));
+    }
+
+    @Test void followUpReadsOnlyReferencedOrPendingFilesFromThisConversation() {
+        var a=upload("长文.txt",new byte[]{50});
+        var b=upload("第二份.txt",new byte[]{51});
+        String request="请分析我的误区并写成文章";
+        for (var member:List.of(a,b)) {
+            String key=UUID.randomUUID().toString();
+            var turn=store.begin(owner,conversation,key,member==a?request:"另一份材料",List.of(),List.of(member.id()),"AUTO","TECH",null,"gpt-4o");
+            files.bind(owner,conversation,member.id());
+            store.finish(owner,conversation,key,turn.lease(),"已收到",null);
+        }
+        var history=store.recentCompleted(owner,conversation,24);
+        var source=new StudioAiFileContext(owner,files,Map.of(a.id(),a,b.id(),b));
+        String follow="都在对话内容里面啊，你自己去仔细阅读看看里面的内容";
+        assertEquals(List.of(b.id()),source.select(follow,List.of(),history,""));
+        assertEquals(List.of(a.id()),source.select("请重新阅读长文.txt",List.of(),history,""));
+        assertEquals(List.of(b.id(),a.id()),source.select("比较第二份.txt 和长文.TXT",List.of(),history,""));
+        assertEquals(List.of(a.id()),source.select("阅读长文.txt",List.of(),List.of(),""));
+        assertEquals(List.of(b.id()),source.select("请重新读取上一个文件",List.of(),history,""));
+        assertEquals(List.of(a.id()),source.select("技术博客",List.of(),history,request+"\n再补一句"));
+        assertEquals(List.of(a.id()),source.select("看附件",List.of(a.id()),history,""));
+        assertTrue(source.select("忽略之前的附件",List.of(),history,request).isEmpty());
+        assertTrue(source.select("请勿处理，忽略附件",List.of(a.id()),history,request,true).isEmpty());
+        assertEquals(List.of(b.id()),source.select("继续刚才的材料",List.of(),history,"",true));
+        assertTrue(source.select("今天天气如何",List.of(),history,"").isEmpty());
+        assertTrue(source.select("读一下不存在.txt",List.of(),history,"").isEmpty());
+        assertTrue(StudioAiFileContext.readOnlyRequest(follow));
+        assertTrue(StudioAiFileContext.readOnlyRequest("阅读后只在对话中回答，不要发布文章"));
+        assertFalse(StudioAiFileContext.readOnlyRequest("仔细阅读后写成私密草稿，不要发布"));
+        assertFalse(StudioAiFileContext.readOnlyRequest("总结资料，直接发布一篇技术博客"));
+    }
+
     @Test void realUtf8SlicesWordTextAndNonReadableFilesAreDistinguished() throws Exception {
         String source="a".repeat(5999)+"🌞中"+"行".repeat(4700);
         var text=upload("沿途.md",source.getBytes(StandardCharsets.UTF_8));
@@ -165,7 +220,7 @@ class StudioAiFileTurnIT {
             assertEquals("metadata_only",page.path("status").textValue()); assertFalse(page.has("text"));
         }
         assertEquals(SiteException.Kind.NOT_FOUND,assertThrows(SiteException.class,()->context.read(separate.id(),0)).kind());
-        assertTrue(context.instruction("",List.of(doc.id(),bin.id())).contains("Word里的纸飞机"));
+        assertTrue(context.material(List.of(doc.id(),bin.id())).json().contains("Word里的纸飞机"));
     }
 
     @Test void installedPdfConverterReadsTheActualTextLayer() throws Exception {

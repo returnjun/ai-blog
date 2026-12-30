@@ -11,9 +11,15 @@ import java.util.UUID;
 /** 一次完整保存涉及的内容。首稿允许暂缺标题、正文和访问地址。 */
 public record ArticleContent(String slug, String articleType, String title, String summary,
         String bodyMarkdown, Long coverMediaId, List<String> tags,
-        String visibility, LocalDate contentDate, Integer featuredRank) implements PublicationContent {
+        String visibility, LocalDate contentDate, Integer featuredRank, Long seriesId) implements PublicationContent {
     private static final Set<String> TYPES = Set.of("TECH", "LIFE", "DIARY", "PAGE");
     public static final String ABOUT_SLUG = "about";
+
+    /** 未指定专栏的普通文章。 */
+    public ArticleContent(String slug, String articleType, String title, String summary, String bodyMarkdown,
+                          Long coverMediaId, List<String> tags, String visibility, LocalDate contentDate, Integer featuredRank) {
+        this(slug, articleType, title, summary, bodyMarkdown, coverMediaId, tags, visibility, contentDate, featuredRank, null);
+    }
 
     public static boolean validType(String type) {
         return type != null && TYPES.contains(type);
@@ -26,7 +32,14 @@ public record ArticleContent(String slug, String articleType, String title, Stri
 
     public ArticleContent withVisibility(String value) {
         return new ArticleContent(slug, articleType, title, summary, bodyMarkdown,
-                coverMediaId, tags, value, contentDate, featuredRank);
+                coverMediaId, tags, value, contentDate, featuredRank, seriesId);
+    }
+
+    public ArticleContent withoutSeries() { return withSeries(null); }
+
+    public ArticleContent withSeries(Long id) {
+        return new ArticleContent(slug, articleType, title, summary, bodyMarkdown,
+                coverMediaId, tags, visibility, contentDate, featuredRank, id);
     }
 
     /** 关于我是固定导航的独立页面，不能通过普通编辑或定时编辑与其他文章交换身份。 */
@@ -52,6 +65,8 @@ public record ArticleContent(String slug, String articleType, String title, Stri
             throw SiteException.invalid("记录日期的年份须在 1000 到 9999 之间");
         if (coverMediaId != null && coverMediaId <= 0)
             throw SiteException.invalid("封面 ID 无效");
+        if (seriesId != null && seriesId <= 0) throw SiteException.invalid("专栏编号无效");
+        if (seriesId != null && "PAGE".equals(type)) throw SiteException.invalid("独立页面不能加入专栏");
         if (featuredRank != null && featuredRank < 0) throw SiteException.invalid("精选排名须大于等于零");
         var normalized = new LinkedHashSet<String>();
         if (tags != null) {
@@ -61,7 +76,7 @@ public record ArticleContent(String slug, String articleType, String title, Stri
         }
         return new ArticleContent(address, type, title == null ? "" : title, summary,
                 bodyMarkdown == null ? "" : bodyMarkdown, coverMediaId,
-                List.copyOf(normalized), scope, contentDate, featuredRank);
+                List.copyOf(normalized), scope, contentDate, featuredRank, seriesId);
     }
 
     private static int length(String value) {

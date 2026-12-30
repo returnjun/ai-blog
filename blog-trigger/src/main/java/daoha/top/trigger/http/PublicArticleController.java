@@ -44,9 +44,10 @@ public class PublicArticleController implements IPublicArticleService {
             @RequestParam(name = "tag", required = false) String tag,
             @RequestParam(name = "keyword", required = false) String keyword,
             @RequestParam(name = "publishedDate", required = false) String publishedDate,
+            @RequestParam(name = "seriesId", required = false) String seriesId,
             @RequestParam(name = "page", defaultValue = "1") int page,
             @RequestParam(name = "size", defaultValue = "20") int size) {
-        var result = articles.search(ArticleSearch.parse(type, tag, keyword, publishedDate), page, size);
+        var result = articles.search(ArticleSearch.parse(type, tag, keyword, publishedDate, seriesId), page, size);
         return new Response<>(ResponseCode.SUCCESS.getCode(), ResponseCode.SUCCESS.getInfo(),
                 new PageDTO<>(result.items().stream().map(this::summary).toList(), result.total()));
     }
@@ -54,13 +55,15 @@ public class PublicArticleController implements IPublicArticleService {
     private PublicArticleResponseDTO dto(PublicArticleEntity article) {
         return new PublicArticleResponseDTO(article.id(), article.slug(), article.articleType(), article.title(),
                 article.summary(), article.bodyMarkdown(), article.coverMediaId(),
-                article.tags(), article.contentDate(), article.publishedAt(), article.updatedAt(), seo(article.seo()));
+                article.tags(), article.contentDate(), article.publishedAt(), article.updatedAt(), seo(article.seo()),
+                article.seriesId(), article.seriesName());
     }
 
     private PublicArticleSummaryDTO summary(PublicArticleSummary article) {
         return new PublicArticleSummaryDTO(article.id(), article.slug(), article.articleType(), article.title(),
                 article.summary(), article.coverMediaId(), article.tags(),
-                article.contentDate(), article.publishedAt(), article.updatedAt(), seo(article.seo()));
+                article.contentDate(), article.publishedAt(), article.updatedAt(), seo(article.seo()),
+                article.seriesId(), article.seriesName());
     }
 
     private PublicArticleSeoDTO seo(ArticleSeo fields) {

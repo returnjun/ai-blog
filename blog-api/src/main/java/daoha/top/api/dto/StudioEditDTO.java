@@ -13,7 +13,7 @@ public final class StudioEditDTO {
     public record Picture(long id,String name,String visibility) {}
     public record Revision(int version,String title,Instant savedAt) {}
     public record Copy(String slug,String title,String summary,String bodyMarkdown,String articleType,
-                       List<String> tags,String visibility,LocalDate contentDate,Instant publishedAt,Long coverMediaId,Integer featuredRank) {}
+                       List<String> tags,String visibility,LocalDate contentDate,Instant publishedAt,Long coverMediaId,Integer featuredRank,Long seriesId) {}
     public record Preview(Ticket ticket, Copy before, Copy after, String status, List<Picture> expose) {}
     public record Search(String query,boolean pictures) {}
     public record Hit(String title,String url,String description) {}

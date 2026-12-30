@@ -8,7 +8,8 @@ import java.util.List;
 /** 管理员的文章快照；状态和版本与写入内容分别维护。 */
 public record ManagedArticle(long id, ArticleContent content, String status, int version,
                             Instant createdAt, Instant updatedAt, Instant publishedAt, Instant deletedAt,
-                            Instant draftPublishedAt, Instant scheduledAt, List<Long> scheduledMedia, boolean scheduleFailed) {
+                            Instant draftPublishedAt, Instant scheduledAt, List<Long> scheduledMedia, boolean scheduleFailed,
+                            String seriesName) {
     public void requireUnscheduled() {
         if (scheduledAt != null) throw SiteException.conflict("文章已有定时发布计划，请更新定时或先取消定时");
     }

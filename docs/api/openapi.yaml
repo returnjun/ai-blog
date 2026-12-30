@@ -2106,13 +2106,176 @@ paths:
         '403': {$ref: '#/components/responses/Error403'}
         '404': {$ref: '#/components/responses/Error404'}
         '409': {$ref: '#/components/responses/Error409'}
+  /api/v1/series:
+    get:
+      tags: [文章]
+      operationId: listPublishedSeries
+      summary: 按最新公开文章时间倒序列出专栏及篇数
+      description: 只统计公开、已发布且未回收的文章。空专栏和只含非公开内容的专栏不会出现。
+      responses:
+        '200':
+          description: 可供访客浏览的专栏。
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [code, info, data]
+                properties:
+                  code: {type: string, enum: ['0000']}
+                  info: {type: string}
+                  data: {type: array, items: {$ref: '#/components/schemas/PublishedArticleSeries'}}
+  /api/v1/admin/series:
+    get:
+      tags: [文章]
+      operationId: listOwnedSeries
+      summary: 列出本人创建的全部专栏，含空专栏
+      security: [{adminSession: []}]
+      responses:
+        '200':
+          description: 按创建编号倒序返回。
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [code, info, data]
+                properties:
+                  code: {type: string, enum: ['0000']}
+                  info: {type: string}
+                  data: {type: array, items: {$ref: '#/components/schemas/ArticleSeries'}}
+        '401': {$ref: '#/components/responses/Error401'}
+        '403': {$ref: '#/components/responses/Error403'}
+    post:
+      tags: [文章]
+      operationId: createArticleSeries
+      summary: 新建专栏
+      description: 去除名称首尾空白。本人已有同名专栏时返回 409。
+      security: [{adminSession: []}]
+      parameters:
+        - {$ref: '#/components/parameters/WriteHeader'}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [name]
+              properties:
+                name: {type: string, minLength: 1, maxLength: 60, example: 实习面试}
+      responses:
+        '200':
+          description: 新建的专栏。
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [code, info, data]
+                properties:
+                  code: {type: string, enum: ['0000']}
+                  info: {type: string}
+                  data: {$ref: '#/components/schemas/ArticleSeries'}
+        '400': {$ref: '#/components/responses/Error400'}
+        '401': {$ref: '#/components/responses/Error401'}
+        '403': {$ref: '#/components/responses/Error403'}
+        '409': {$ref: '#/components/responses/Error409'}
+  /api/v1/admin/series/{id}:
+    get:
+      tags: [文章]
+      operationId: getAdminArticleSeries
+      summary: 读取本人专栏和全部文章的当前顺序
+      description: 包括草稿、私密、定时、已下线及回收站文章。专栏不存在或不属于当前站主时返回 404。
+      security: [{adminSession: []}]
+      parameters:
+        - {$ref: '#/components/parameters/Id'}
+      responses:
+        '200': {$ref: '#/components/responses/OkArticleSeriesDetail'}
+        '400': {$ref: '#/components/responses/Error400'}
+        '401': {$ref: '#/components/responses/Error401'}
+        '403': {$ref: '#/components/responses/Error403'}
+        '404': {$ref: '#/components/responses/Error404'}
+    put:
+      tags: [文章]
+      operationId: renameArticleSeries
+      summary: 修改专栏名称
+      description: 去除首尾空白后须为单行名称。本人重名或专栏版本过期时返回 409。
+      security: [{adminSession: []}]
+      parameters:
+        - {$ref: '#/components/parameters/Id'}
+        - {$ref: '#/components/parameters/WriteHeader'}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [name, version]
+              properties:
+                name: {type: string, minLength: 1, maxLength: 60, example: 实习面试复盘}
+                version: {$ref: '#/components/schemas/ArticleSeriesVersion'}
+      responses:
+        '200': {$ref: '#/components/responses/OkArticleSeriesDetail'}
+        '400': {$ref: '#/components/responses/Error400'}
+        '401': {$ref: '#/components/responses/Error401'}
+        '403': {$ref: '#/components/responses/Error403'}
+        '404': {$ref: '#/components/responses/Error404'}
+        '409': {$ref: '#/components/responses/Error409'}
+    delete:
+      tags: [文章]
+      operationId: deleteArticleSeries
+      summary: 删除专栏并保留其中全部文章
+      description: 同一事务内解除归属、清除顺序、递增相关文章版本并删除专栏。文章内容、发布状态、可见性和定时安排保留。成功时 data 为 null，专栏版本过期时返回 409。
+      security: [{adminSession: []}]
+      parameters:
+        - {$ref: '#/components/parameters/Id'}
+        - {$ref: '#/components/parameters/WriteHeader'}
+        - name: version
+          in: query
+          required: true
+          schema: {$ref: '#/components/schemas/ArticleSeriesVersion'}
+      responses:
+        '200': {$ref: '#/components/responses/OkVoid'}
+        '400': {$ref: '#/components/responses/Error400'}
+        '401': {$ref: '#/components/responses/Error401'}
+        '403': {$ref: '#/components/responses/Error403'}
+        '404': {$ref: '#/components/responses/Error404'}
+        '409': {$ref: '#/components/responses/Error409'}
+  /api/v1/admin/series/{id}/order:
+    put:
+      tags: [文章]
+      operationId: reorderSeriesArticles
+      summary: 保存专栏内全部文章的顺序
+      description: 按目标顺序提交详情中的全部文章编号，含未公开和已回收的文章。编号缺失、重复或不属于本专栏时返回 400。专栏版本过期时返回 409，请重新读取。排序保留文章的版本和修改时间。
+      security: [{adminSession: []}]
+      parameters:
+        - {$ref: '#/components/parameters/Id'}
+        - {$ref: '#/components/parameters/WriteHeader'}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [version, articleIds]
+              properties:
+                version: {$ref: '#/components/schemas/ArticleSeriesVersion'}
+                articleIds:
+                  type: array
+                  uniqueItems: true
+                  items: {type: integer, format: int64, minimum: 1}
+                  example: [42, 18, 35]
+      responses:
+        '200': {$ref: '#/components/responses/OkArticleSeriesDetail'}
+        '400': {$ref: '#/components/responses/Error400'}
+        '401': {$ref: '#/components/responses/Error401'}
+        '403': {$ref: '#/components/responses/Error403'}
+        '404': {$ref: '#/components/responses/Error404'}
+        '409': {$ref: '#/components/responses/Error409'}
   /api/v1/articles:
     get:
       tags:
         - 文章
       operationId: listPublicArticles
       summary: 分页查看公开文章
-      description: 只显示已发布、公开且未回收的内容。按文章发布时间和 ID 倒序，同一请求的筛选条件共同生效。每项返回 seo 和 updatedAt，noIndex 不改变站内可见性或排序。
+      description: 只显示已发布、公开且未回收的内容。默认按文章发布时间和 ID 倒序。指定 seriesId 时按专栏手动顺序排列后再分页，新加入或移出再加入的文章排在已排序文章之后，按发布时间和 ID 倒序。所有筛选条件共同生效。每项返回 seo 和 updatedAt，noIndex 不改变站内可见性或排序。
       parameters:
         - name: type
           in: query
@@ -2135,6 +2298,10 @@ paths:
           schema:
             type: string
           description: 在标题、摘要和正文中查询字面子串。
+        - name: seriesId
+          in: query
+          schema: {type: integer, format: int64, minimum: 1}
+          description: 按专栏编号筛选，可组合使用其他条件。不可见或不存在的专栏返回空列表。
         - name: publishedDate
           in: query
           description: 按站点时区 site_timezone（默认 Asia/Shanghai）过滤 publishedAt，含当天零点，不含次日零点。省略时不限日期。仅接受年份 1000 至 9999 的有效 YYYY-MM-DD 日期，空串或无效日期返回 400。
@@ -2249,6 +2416,8 @@ paths:
           $ref: '#/components/responses/Error401'
         '403':
           $ref: '#/components/responses/Error403'
+        '404':
+          $ref: '#/components/responses/Error404'
         '409':
           $ref: '#/components/responses/Error409'
   /api/v1/admin/articles/{id}:
@@ -3606,6 +3775,17 @@ components:
                 type: string
               data:
                 $ref: '#/components/schemas/MediaAssetPage'
+    OkArticleSeriesDetail:
+      description: 专栏最新详情，含全部文章的顺序。
+      content:
+        application/json:
+          schema:
+            type: object
+            required: [code, info, data]
+            properties:
+              code: {type: string, enum: ['0000']}
+              info: {type: string}
+              data: {$ref: '#/components/schemas/ArticleSeriesDetail'}
     OkVoid:
       description: 操作成功
       content:
@@ -4344,8 +4524,8 @@ components:
       type: object
       properties:
         ticket: {$ref: '#/components/schemas/StudioReviewTicket'}
-        before: {type: object, nullable: true, description: 原文完整可编辑字段与 publishedAt，新草稿为 null。}
-        after: {type: object, description: 预期可编辑字段与 publishedAt。}
+        before: {type: object, nullable: true, description: 原文完整可编辑字段（含 seriesId）与 publishedAt，新草稿为 null。}
+        after: {type: object, description: 预期可编辑字段（含 seriesId）与 publishedAt。}
         status: {type: string}
         expose: {type: array, items: {$ref: '#/components/schemas/StudioPicture'}}
     StudioPicture:
@@ -4748,6 +4928,50 @@ components:
               minimum: 1
               maximum: 100
           description: page_size 提交 1–100 的 JSON 整数；其他四项提交字符串，各键要求见说明。
+    ArticleSeries:
+      type: object
+      required: [id, name]
+      properties:
+        id: {type: integer, format: int64, minimum: 1}
+        name: {type: string, minLength: 1, maxLength: 60}
+    ArticleSeriesVersion:
+      type: integer
+      format: int64
+      minimum: 0
+      description: 使用最近读取或保存返回的专栏版本。改名、保存排序和文章归属变化时递增。
+    ArticleSeriesDetail:
+      allOf:
+        - {$ref: '#/components/schemas/ArticleSeries'}
+        - type: object
+          required: [version, articles]
+          properties:
+            version: {$ref: '#/components/schemas/ArticleSeriesVersion'}
+            articles:
+              type: array
+              items:
+                type: object
+                required: [id, title, articleType, status, visibility, deletedAt, scheduledAt]
+                properties:
+                  id: {type: integer, format: int64, minimum: 1}
+                  title: {type: string, maxLength: 200}
+                  articleType: {type: string, enum: [TECH, LIFE, DIARY]}
+                  status: {type: string, enum: [DRAFT, PUBLISHED, OFFLINE]}
+                  visibility: {type: string, enum: [PUBLIC, PRIVATE]}
+                  deletedAt: {type: string, format: date-time, nullable: true}
+                  scheduledAt: {type: string, format: date-time, nullable: true}
+    PublishedArticleSeries:
+      allOf:
+        - {$ref: '#/components/schemas/ArticleSeries'}
+        - type: object
+          required: [articleCount]
+          properties:
+            articleCount: {type: integer, format: int64, minimum: 1}
+    ArticleSeriesId:
+      type: integer
+      format: int64
+      minimum: 1
+      nullable: true
+      description: 可选的本人专栏编号。完整写入时省略或传 null 则无归属。PAGE 不可设置专栏。
     ArticleDraftInput:
       type: object
       description: 均可省略，可直接提交 {} 创建草稿，版本初始为 0。
@@ -4757,6 +4981,7 @@ components:
           description: 可省略或留空，服务端生成 draft-<UUID>。指定非空地址时须符合文章 slug 格式。
           maxLength: 160
           nullable: true
+        seriesId: {$ref: '#/components/schemas/ArticleSeriesId'}
         articleType:
           type: string
           description: 技术、生活、日记、独立页面。
@@ -4833,6 +5058,7 @@ components:
           description: 小写英文字母、数字及分隔词段的单个短横线。
           maxLength: 160
           pattern: ^[a-z0-9]+(?:-[a-z0-9]+)*$
+        seriesId: {$ref: '#/components/schemas/ArticleSeriesId'}
         articleType:
           type: string
           description: 技术、生活、日记、独立页面。
@@ -4927,6 +5153,8 @@ components:
           description: 小写英文字母、数字及分隔词段的单个短横线。
           maxLength: 160
           pattern: ^[a-z0-9]+(?:-[a-z0-9]+)*$
+        seriesId: {$ref: '#/components/schemas/ArticleSeriesId'}
+        seriesName: {type: string, nullable: true, maxLength: 60}
         articleType:
           type: string
           description: 技术、生活、日记、独立页面。
@@ -5022,6 +5250,8 @@ components:
         - id
         - slug
         - articleType
+        - seriesId
+        - seriesName
         - title
         - summary
         - bodyMarkdown
@@ -5087,6 +5317,8 @@ components:
           description: 小写英文字母、数字及分隔词段的单个短横线。
           maxLength: 160
           pattern: ^[a-z0-9]+(?:-[a-z0-9]+)*$
+        seriesId: {$ref: '#/components/schemas/ArticleSeriesId'}
+        seriesName: {type: string, nullable: true, maxLength: 60}
         articleType:
           type: string
           description: 技术、生活、日记、独立页面。
@@ -5130,6 +5362,8 @@ components:
         - id
         - slug
         - articleType
+        - seriesId
+        - seriesName
         - title
         - summary
         - coverMediaId
@@ -5151,6 +5385,8 @@ components:
           description: 小写英文字母、数字及分隔词段的单个短横线。
           maxLength: 160
           pattern: ^[a-z0-9]+(?:-[a-z0-9]+)*$
+        seriesId: {$ref: '#/components/schemas/ArticleSeriesId'}
+        seriesName: {type: string, nullable: true, maxLength: 60}
         articleType:
           type: string
           description: 技术、生活、日记、独立页面。
@@ -5197,6 +5433,8 @@ components:
         - id
         - slug
         - articleType
+        - seriesId
+        - seriesName
         - title
         - summary
         - coverMediaId

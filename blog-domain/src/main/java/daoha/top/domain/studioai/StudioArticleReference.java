@@ -15,6 +15,9 @@ record StudioArticleReference(Long id,String title) {
     private static final Pattern ORDINAL=Pattern.compile("第\\s*([一二三四五六1-6])\\s*[篇个条项份]");
     private static final Pattern ANSWER=Pattern.compile("^[请我就要选择是用按确认\\s]*+(?:第\\s*[一二三四五六0-9]|#|编号|文章编号|[1-9])");
     private static final StudioArticleReference UNKNOWN=new StudioArticleReference(null,"");
+    private static final Pattern LOOKUP=Pattern.compile(
+            "^(?:请|帮我|请帮我|麻烦|给我|直接|\\s)*(?:查阅|查看|查询|查找|查|搜索|读取|阅读|看看)(?:一下)?\\s*"+
+            "(?:本站|站内|我的)?(?:文章|博客|博文|草稿)\\s*(?:[《「“][^》」”]{1,200}[》」”]|#\\s*[1-9]\\d{0,17})");
 
     /** 只从操作对象中取编号，不解析引文、示例以及替换后的新内容。 */
     private static String subject(String text) {
@@ -31,6 +34,17 @@ record StudioArticleReference(Long id,String title) {
 
     static boolean selection(String message,List<Long> choices) {
         return !choices.isEmpty() && ANSWER.matcher(unquoted(message)).find();
+    }
+
+    /** 已指明查询对象时不能根据意图识别阶段的猜测断言资料不存在。 */
+    static boolean explicitLookup(String request) {
+        return LOOKUP.matcher(request).find();
+    }
+
+    /** 只要建议的请求交给只读生成，不能让意图识别器代替助手回答或授权写入。 */
+    static boolean adviceOnly(String request) {
+        return QUOTED.matcher(request).replaceAll(" ").matches(
+                "(?s).*(?:仅|只)(?:需|要|想要|想听)?(?:(?:提供|给出|给我|给|提|说|做)[^，。！？\\n]{0,16})?(?:建议|点评|分析|意见)(?:即可|就好|就行)?[。！!\\s]*$");
     }
 
     static Long choice(String message,List<Long> choices) {
@@ -57,7 +71,18 @@ record StudioArticleReference(Long id,String title) {
         return standalone && only.matches()?Long.valueOf(only.group(1)):null;
     }
 
+    /** 相册和媒体与文章的主键空间独立，模型返回的同号文章不能代替站主选择原稿。 */
+    static boolean albumSubject(String message,StudioAgent.State state) {
+        var text=unquoted(message);
+        if (!StudioAgent.AlbumIntent.relevant(text,state)) return false;
+        if (text.matches("(?is).*(?:相册|相簿|相冊|影集|album|照片|图片|媒体)\\s*(?:编号|ID)?\\s*#?\\s*[1-9]\\d*.*")) return true;
+        if (text.matches("(?is).*(?:文章|草稿|博客|博文|页面|原稿|这篇|那篇|article|post).*")) return false;
+        return StudioAgent.AlbumIntent.mentions(text) || state.album()!=null &&
+                text.matches("(?is).*(?:照片|图片|封面|图注|第.{1,6}张|这本|该相|改名|重命名|设为公开|设为私密).*");
+    }
+
     static StudioArticleReference resolve(String modelTarget,String message,StudioAgent.State state,boolean follow) {
+        if (albumSubject(message,state)) return UNKNOWN;
         String title=modelTarget.strip().replaceFirst("^《(.+)》$","$1").strip();
         if (follow && !state.choices().isEmpty()) {
             Long id=choice(message,state.choices());

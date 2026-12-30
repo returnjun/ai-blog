@@ -1,5 +1,6 @@
 package daoha.top.domain.studioai;
 
+import daoha.top.domain.content.adapter.repository.IArticleHistory.Snapshot;
 import daoha.top.domain.content.model.entity.ManagedArticle;
 import daoha.top.domain.content.model.valobj.ArticleContent;
 import daoha.top.domain.content.service.ArticleManagementService;
@@ -37,26 +38,37 @@ public class StudioAgentWriter {
     @Transactional
     public ManagedArticle apply(long owner, String operation, Map<String,Object> fields, List<Long> images,
                                 Set<Long> allowedPublicMedia) {
+        return apply(owner,operation,fields,images,allowedPublicMedia,null);
+    }
+
+    @Transactional
+    public ManagedArticle apply(long owner, String operation, Map<String,Object> fields, List<Long> images,
+                                Set<Long> allowedPublicMedia, Long seriesId) {
         if (operation == null || fields == null) throw SiteException.invalid("请说明要对文章做什么修改");
         var selected = images == null ? List.<Long>of() : List.copyOf(images);
         var approved = allowedPublicMedia == null ? Set.<Long>of() : Set.copyOf(allowedPublicMedia);
         return switch (operation) {
             case "create_draft", "publish_article" ->
-                    create(owner, fields, selected, approved, "publish_article".equals(operation));
-            case "publish_existing" -> publish(owner, fields, approved);
+                    create(owner, fields, selected, approved, "publish_article".equals(operation), seriesId);
+            case "publish_existing" -> publish(owner, fields, approved, seriesId);
             default -> {
                 var plan = edits.plan(owner, new ArticleEdit(operation, fields), true);
                 var old = plan.original();
-                var next = plan.proposed().content();
+                var proposal = plan.proposed();
+                var next = proposal.content();
+                if (seriesId != null) {
+                    next=next.withSeries(seriesId);
+                    proposal=new Snapshot(next,proposal.publishedAt());
+                }
                 var expose = approvals(owner, old.content(), next, old.published() && next.publicWhenPublished(),
                         selected, approved);
-                yield articles.applyReview(owner, old.id(), old.version(), plan.proposed(), expose);
+                yield articles.applyReview(owner, old.id(), old.version(), proposal, expose);
             }
         };
     }
 
     private ManagedArticle create(long owner, Map<String,Object> fields, List<Long> selected,
-                                  Set<Long> approved, boolean publish) {
+                                  Set<Long> approved, boolean publish, Long seriesId) {
         var draftFields = new LinkedHashMap<>(fields);
         Instant stamp = null;
         if (publish && draftFields.containsKey("publishedDate")) {
@@ -64,13 +76,13 @@ public class StudioAgentWriter {
         }
         var content = edits.plan(owner, new ArticleEdit("create_draft", draftFields), true).proposed().content();
         for (long id : selected) edits.requireImage(owner, id);
-        var illustrated = illustrate(content, selected);
+        var illustrated = illustrate(content.withSeries(seriesId), selected);
         var expose = approvals(owner, null, illustrated, publish, selected, approved);
         var draft = articles.create(owner, illustrated);
         return publish ? articles.publishPublic(owner, draft.id(), draft.version(), stamp, expose) : draft;
     }
 
-    private ManagedArticle publish(long owner, Map<String,Object> fields, Set<Long> approved) {
+    private ManagedArticle publish(long owner, Map<String,Object> fields, Set<Long> approved, Long seriesId) {
         if (!PUBLISH_KEYS.containsAll(fields.keySet())) throw SiteException.invalid("发布已有文章时请勿同时改写原稿");
         var current = articles.detail(owner, ArticleEdit.articleId(fields));
         current.requireVersion(ArticleEdit.version(fields));
@@ -80,6 +92,8 @@ public class StudioAgentWriter {
         var stamp = fields.containsKey("publishedDate")
                 ? ArticleEdit.publicationDay(fields.get("publishedDate"), current.publishedAt()) : null;
         var expose = approvals(owner, current.content(), current.content(), true, List.of(), approved);
+        if (seriesId!=null && !seriesId.equals(current.content().seriesId()))
+            current=articles.save(owner,current.id(),current.version(),current.content().withSeries(seriesId),false);
         return articles.publishPublic(owner, current.id(), current.version(), stamp, expose);
     }
 
@@ -117,6 +131,6 @@ public class StudioAgentWriter {
         if (result.length() > 500_000) throw SiteException.invalid("插图后的稿件超过长度上限");
         return new ArticleContent(content.slug(), content.articleType(), content.title(), content.summary(), result.toString(),
                 selected.isEmpty() ? null : selected.get(0), content.tags(), "PRIVATE",
-                content.contentDate(), content.featuredRank());
+                content.contentDate(), content.featuredRank(), content.seriesId());
     }
 }

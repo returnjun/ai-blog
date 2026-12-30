@@ -5,10 +5,40 @@ import org.junit.jupiter.api.Test;
 import static org.junit.jupiter.api.Assertions.*;
 
 class StudioArticleReferenceTest {
+    @Test void anExplicitLookupCanBeVerifiedBeforeAskingForMoreInformation() {
+        assertTrue(StudioArticleReference.adviceOnly("不要修改也不要发布，只给我起名建议"));
+        assertTrue(StudioArticleReference.adviceOnly("检查文章 #5 的 SEO，只给建议。"));
+        assertFalse(StudioArticleReference.adviceOnly("请把标题改为《只给建议》"));
+        assertFalse(StudioArticleReference.adviceOnly("请修改文章，给我建议之后发布"));
+        assertTrue(StudioArticleReference.explicitLookup("帮我查一下本站文章《春天》，引用原文"));
+        assertTrue(StudioArticleReference.explicitLookup("请读取文章 #5"));
+        assertFalse(StudioArticleReference.explicitLookup("不要查找文章 #5"));
+        assertFalse(StudioArticleReference.explicitLookup("请查看相册 #5"));
+        assertFalse(StudioArticleReference.explicitLookup("写一篇关于《春天》的博文"));
+    }
+    @Test void photoAndAlbumNumbersNeverSelectSameIdArticle() {
+        var state=StudioAgent.State.forAlbum(new StudioAgent.AlbumRef(3,1,false,null));
+        for (String text:List.of("把照片 #8 设为封面","相册 #8 改名为「春天」","把这个相册里的 #8 改为封面")) {
+            assertNull(state.referenceHint(text));
+            assertNull(StudioArticleReference.resolve("#8",text,state,false).id());
+        }
+        assertEquals(8L,state.referenceHint("把文章 #8 的标题改为《相册》"));
+        assertFalse(StudioArticleReference.albumSubject("请写一篇关于相册的博客",state));
+    }
     @Test void releaseRequiresAnUnambiguousInstructionAndAPinnedArticle() {
         var intent = new StudioAgent.Intent(StudioAgent.Action.VISIBILITY,"LAST","","","PUBLIC",
                 false,false,false,"公开发布","","");
         String release="把刚才那篇草稿直接公开发布";
+        var state=new StudioAgent.State("",3L,0,List.of(),List.of(),List.of());
+        var publish=StudioAgent.Intent.explicitRelease(release,state).orElseThrow();
+        assertEquals(StudioAgent.Action.PUBLISH_EXISTING,publish.action());
+        assertEquals(release,publish.evidence());
+        assertTrue(StudioAgent.Intent.explicitRelease(release,StudioAgent.State.empty()).isEmpty());
+        assertTrue(StudioAgent.Intent.explicitRelease(release,
+                new StudioAgent.State("未完成",3L,0,List.of(),List.of(),List.of())).isEmpty());
+        for (String text:List.of(release+"，发布日期写 2025-12-03","先不要公开发布","公开发布","请问能否"+release,
+                "举例「"+release+"」",release+"？","把刚才那篇设为公开"))
+            assertTrue(StudioAgent.Intent.explicitRelease(text,state).isEmpty(),text);
         assertEquals(StudioAgent.Action.PUBLISH_EXISTING,intent.forTarget(release,3L,3L));
         assertEquals(StudioAgent.Action.VISIBILITY,intent.forTarget(release,3L,4L));
         for (String text : List.of("改成公开","设置为公开，先不发布","先不要公开发布","公开发布？","标题改为《公开发布》"))
